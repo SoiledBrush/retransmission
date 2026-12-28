@@ -16,6 +16,7 @@
 #include <gtkmm/box.h>
 #include <gtkmm/columnviewcolumn.h>
 #include <gtkmm/columnviewsorter.h>
+#include <gtkmm/gesturedrag.h>
 #include <gtkmm/image.h>
 #include <gtkmm/label.h>
 #include <gtkmm/listitem.h>
@@ -287,7 +288,7 @@ sigslot::scoped_connection setup_torrent_columns(Gtk::ColumnView& view, TorrentL
 {
     using Kind = Cell::Kind;
     view.add_css_class("torrent-table");
-    view.set_reorderable(true);
+    view.set_reorderable(false);
     auto columns = Columns{};
     auto add = [&columns,
                 &model](char const* id, char const* title, int width, FormatCell text, auto key, Kind kind = Kind::Text) {
@@ -435,6 +436,191 @@ sigslot::scoped_connection setup_torrent_columns(Gtk::ColumnView& view, TorrentL
                 }
             });
     }
+    auto* header = gtk_widget_get_first_child(GTK_WIDGET(view.gobj()));
+    auto* overlay = GTK_OVERLAY(gtk_widget_get_ancestor(header, GTK_TYPE_OVERLAY));
+    auto* preview = gtk_label_new(nullptr);
+    gtk_widget_set_can_target(preview, false);
+    gtk_widget_set_visible(preview, false);
+    gtk_widget_set_halign(preview, GTK_ALIGN_START);
+    gtk_widget_set_valign(preview, GTK_ALIGN_START);
+    gtk_widget_add_css_class(preview, "column-drag-preview");
+    gtk_overlay_add_overlay(overlay, preview);
+
+    // GTK keeps header children in creation order even after a visual move.
+    auto const sorter = std::dynamic_pointer_cast<Gtk::ColumnViewSorter>(view.get_sorter());
+    auto refresh = [header, &view, ordering = sorter.get()] {
+        auto const primary = ordering->get_primary_sort_column();
+        for (auto* button = gtk_widget_get_first_child(header); button; button = gtk_widget_get_next_sibling(button)) {
+            auto* box = gtk_widget_get_first_child(button);
+            if (!box)
+                continue;
+            GtkWidget* indicator = nullptr;
+            GtkWidget* label = nullptr;
+            for (auto* child = gtk_widget_get_first_child(box); child; child = gtk_widget_get_next_sibling(child)) {
+                if (GTK_IS_LABEL(child))
+                    label = child;
+                if (std::string_view{ gtk_widget_get_css_name(child) } == "sort-indicator")
+                    indicator = child;
+            }
+            if (!label)
+                continue;
+            gtk_widget_set_hexpand(label, true);
+            gtk_label_set_xalign(GTK_LABEL(label), 0.F);
+            auto const title = std::string_view{ gtk_label_get_text(GTK_LABEL(label)) };
+            auto const list = view.get_columns();
+            for (guint i = 0; i < list->get_n_items(); ++i) {
+                auto const column = std::dynamic_pointer_cast<Gtk::ColumnViewColumn>(list->get_object(i));
+                if (column->get_title().raw() == title) {
+                    g_object_set_data(G_OBJECT(button), "torrent-column", column->gobj());
+                    if (indicator)
+                        gtk_widget_set_visible(indicator, column == primary);
+                    break;
+                }
+            }
+        }
+    };
+    view.signal_map().connect(refresh);
+    sorter->property_primary_sort_column().signal_changed().connect(sigc::track_object(refresh, view));
+    for (auto const& column : columns) {
+        column.widget->property_visible().signal_changed().connect(sigc::track_object(refresh, view));
+    }
+
+    struct Drag {
+        Glib::RefPtr<Gtk::ColumnViewColumn> column;
+        double x = 0;
+        double y = 0;
+        int width = 0;
+        bool moved = false;
+        double last_x = 0;
+    };
+    auto state = std::make_shared<Drag>();
+    auto drag = Gtk::GestureDrag::create();
+    drag->set_button(1);
+    drag->set_propagation_phase(Gtk::PropagationPhase::CAPTURE);
+    auto const column_of = [](GtkWidget* button) {
+        return static_cast<GtkColumnViewColumn*>(g_object_get_data(G_OBJECT(button), "torrent-column"));
+    };
+    drag->signal_drag_begin().connect([header, state, column_of, gesture = drag.get()](double x, double y) {
+        *state = {};
+        // Use the full allocation including padding. Only the divider's left
+        // column owns its grip, regardless of which side the pointer hits.
+        for (auto* button = gtk_widget_get_first_child(header); button; button = gtk_widget_get_next_sibling(button)) {
+            auto* col = column_of(button);
+            graphene_rect_t bounds{};
+            if (!col || !gtk_widget_get_mapped(button) || !gtk_widget_compute_bounds(button, header, &bounds))
+                continue;
+            auto const right = bounds.origin.x + bounds.size.width;
+            if (std::abs(x - right) <= 5) {
+                state->column = Glib::wrap(col, true);
+                state->width = gtk_column_view_column_get_fixed_width(col);
+                gtk_widget_set_cursor_from_name(header, "col-resize");
+                break;
+            }
+            if (x >= bounds.origin.x && x < right)
+                state->column = Glib::wrap(col, true);
+        }
+        state->x = x;
+        state->y = y;
+        gesture->set_state(state->column ? Gtk::EventSequenceState::CLAIMED : Gtk::EventSequenceState::DENIED);
+    });
+    auto update = [&view, header, state, preview, overlay, column_of](double x, double y) {
+        if (!state->column)
+            return;
+        state->last_x = x;
+        if (state->width) {
+            state->column->set_fixed_width(std::max(40, state->width + static_cast<int>(x)));
+            return;
+        }
+        if (!state->moved) {
+            if (std::abs(x) < 4 && std::abs(y) < 4)
+                return;
+            state->moved = true;
+            gtk_widget_set_cursor_from_name(header, "grabbing");
+            gtk_label_set_text(GTK_LABEL(preview), state->column->get_title().c_str());
+            gtk_widget_set_visible(preview, true);
+        }
+        auto const pointer = state->x + x;
+        graphene_point_t at{ static_cast<float>(pointer), static_cast<float>(state->y + y) }, pos{};
+        if (gtk_widget_compute_point(header, GTK_WIDGET(overlay), &at, &pos)) {
+            gtk_widget_set_margin_start(
+                preview,
+                std::clamp(
+                    static_cast<int>(pos.x) + 10,
+                    0,
+                    std::max(0, gtk_widget_get_width(GTK_WIDGET(overlay)) - gtk_widget_get_width(preview))));
+            gtk_widget_set_margin_top(preview, std::max(0, static_cast<int>(pos.y) + 12));
+        }
+        auto const list = view.get_columns();
+        // Find the furthest crossed midpoint using the current allocations.
+        GtkColumnViewColumn* destination = nullptr;
+        double distance = 0;
+        double left = 0;
+        double right = 0;
+        for (auto* button = gtk_widget_get_first_child(header); button; button = gtk_widget_get_next_sibling(button)) {
+            if (column_of(button) != state->column->gobj())
+                continue;
+            graphene_rect_t bounds{};
+            if (!gtk_widget_compute_bounds(button, header, &bounds))
+                return;
+            left = bounds.origin.x;
+            right = left + bounds.size.width;
+            gtk_widget_add_css_class(button, "moving-column");
+            gtk_widget_add_css_class(button, "column-drop-target");
+            break;
+        }
+        if (pointer >= left && pointer <= right)
+            return;
+        for (auto* button = gtk_widget_get_first_child(header); button; button = gtk_widget_get_next_sibling(button)) {
+            auto* col = column_of(button);
+            graphene_rect_t bounds{};
+            if (!col || col == state->column->gobj() || !gtk_widget_get_mapped(button) ||
+                !gtk_widget_compute_bounds(button, header, &bounds))
+                continue;
+            auto const middle = bounds.origin.x + bounds.size.width / 2.;
+            auto const crossed = pointer < left ? left - middle : middle - right;
+            if (crossed > distance && (pointer < left ? pointer <= middle : pointer >= middle)) {
+                destination = col;
+                distance = crossed;
+            }
+        }
+        if (destination) {
+            auto const target = Glib::wrap(destination, true);
+            for (guint i = 0; i < list->get_n_items(); ++i) {
+                if (list->get_object(i) == target) {
+                    view.insert_column(i, state->column);
+                    break;
+                }
+            }
+        }
+    };
+    drag->signal_drag_update().connect(update);
+    auto clear = [header, state, preview] {
+        *state = {};
+        gtk_widget_set_visible(preview, false);
+        gtk_widget_set_cursor_from_name(header, nullptr);
+        for (auto* button = gtk_widget_get_first_child(header); button; button = gtk_widget_get_next_sibling(button)) {
+            gtk_widget_remove_css_class(button, "moving-column");
+            gtk_widget_remove_css_class(button, "column-drop-target");
+        }
+    };
+    drag->signal_cancel().connect([clear](auto*) { clear(); });
+    drag->signal_drag_end().connect([&view, state, clear, update, sorter](double x, double y) {
+        if (!state->column)
+            return;
+        // A quick flick may deliver the final motion only with the release.
+        if (!state->moved || state->last_x != x) {
+            update(x, y);
+        }
+        if (!state->width && !state->moved) {
+            auto const direction = sorter->get_primary_sort_column() == state->column &&
+                    sorter->get_primary_sort_order() == Gtk::SortType::ASCENDING ?
+                Gtk::SortType::DESCENDING :
+                Gtk::SortType::ASCENDING;
+            view.sort_by_column(state->column, direction);
+        }
+        clear();
+    });
+    gtk_widget_add_controller(header, GTK_EVENT_CONTROLLER(g_object_ref(drag->gobj())));
     return core.stopping.connect_scoped([&view, columns, path] { save_layout(view, columns, path); });
 }
 #endif

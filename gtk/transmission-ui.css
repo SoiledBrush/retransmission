@@ -161,3 +161,25 @@ frame + frame {
     opacity: 0.8;
     font-feature-settings: "tnum";
 }
+
+.torrent-table > header > button.moving-column {
+    opacity: 0.65;
+    background-color: alpha(@theme_selected_bg_color, 0.3);
+}
+.torrent-table > header > button.column-drop-target {
+    box-shadow: inset 3px 0 @theme_selected_bg_color;
+    background-color: alpha(@theme_selected_bg_color, 0.18);
+}
+.column-drag-preview {
+    padding: 9px 18px;
+    border: 1px solid @theme_selected_bg_color;
+    border-radius: 6px;
+    background-color: @theme_bg_color;
+    box-shadow: 0 5px 12px alpha(black, 0.4);
+}
+label.column-drag-preview {
+    font-weight: bold;
+}
+.torrent-table > header > button.column-drop-target {
+    box-shadow: inset 4px 0 @theme_selected_bg_color;
+}

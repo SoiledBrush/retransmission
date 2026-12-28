@@ -129,17 +129,21 @@ horizontal]]></property>
                     <property name="wide-handle">1</property>
                     <property name="vexpand">1</property>
                     <child>
-                      <object class="GtkScrolledWindow" id="torrents_view_scroll">
-                        <property name="vexpand">1</property>
-                        <property name="has-frame">1</property>
-                        <property name="child">
-                          <object class="GtkColumnView" id="torrents_view">
-                            <property name="tab-behavior">item</property>
+                      <object class="GtkOverlay">
+                        <child>
+                          <object class="GtkScrolledWindow" id="torrents_view_scroll">
+                            <property name="vexpand">1</property>
+                            <property name="has-frame">1</property>
+                            <property name="child">
+                              <object class="GtkColumnView" id="torrents_view">
+                                <property name="tab-behavior">item</property>
+                              </object>
+                            </property>
+                            <style>
+                              <class name="tr-workarea"/>
+                            </style>
                           </object>
-                        </property>
-                        <style>
-                          <class name="tr-workarea"/>
-                        </style>
+                        </child>
                       </object>
                     </child>
                   </object>
