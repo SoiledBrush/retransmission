@@ -573,17 +573,17 @@ public:
     // can be a kind that `tr_stat::Error` doesn't name, from a newer session
     [[nodiscard]] constexpr auto error_code() const noexcept
     {
-        return error_code_;
+        return error_code_ == tr_stat::Error::Ok && !tracker_failure_.empty() ? tr_stat::Error::TrackerError : error_code_;
     }
 
     [[nodiscard]] constexpr bool has_error() const noexcept
     {
-        return error_code_ != tr_stat::Error::Ok;
+        return error_code() != tr_stat::Error::Ok;
     }
 
     [[nodiscard]] constexpr auto const& error_string() const noexcept
     {
-        return error_string_;
+        return error_code_ == tr_stat::Error::Ok && !tracker_failure_.empty() ? tracker_failure_ : error_string_;
     }
 
     // seconds remaining; nullopt for every ETA without a duration, e.g. `TR_ETA_NOT_AVAIL` or `TR_ETA_UNKNOWN`
@@ -838,6 +838,7 @@ private:
     tr::shared_string current_dir_;
     tr::shared_string download_dir_;
     tr::shared_string error_string_;
+    tr::shared_string tracker_failure_;
     tr::shared_string primary_mime_type_;
     std::optional<tr::shared_string> tracker_list_;
 

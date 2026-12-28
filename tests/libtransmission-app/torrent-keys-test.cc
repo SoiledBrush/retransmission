@@ -49,6 +49,7 @@ TEST(TorrentKeysTest, statsSetsOmitTheInfoOnlyFields)
 // so those keys travel with the sets that refresh those views.
 TEST(TorrentKeysTest, carriesTheFieldsBothClientsShow)
 {
+    EXPECT_TRUE(has(TorrentKeySet::MainStats, TR_KEY_tracker_stats));
     EXPECT_TRUE(has(TorrentKeySet::MainStats, TR_KEY_is_stalled));
     EXPECT_TRUE(has(TorrentKeySet::DetailStats, TR_KEY_webseeds_ex));
 }

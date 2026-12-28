@@ -127,6 +127,23 @@ void Torrent::finish_update(TorrentFieldSet& changed)
     }
 
     if ((changed & fields<TR_KEY_tracker_stats>()).any()) {
+        // Transmission can leave the torrent error clear even when every
+        // tracker rejects it. Keep the fallback separate from the RPC fields
+        // so partial updates and a successful retry can clear it independently.
+        auto const all_failed = !tracker_stats_.empty() && std::ranges::all_of(tracker_stats_, [](auto const& tracker) {
+            return tracker.last_announce_time != 0 && !tracker.last_announce_succeeded && !tracker.last_announce_result.empty();
+        });
+        auto const failure = all_failed ? tracker_stats_.front().last_announce_result : tr::shared_string{};
+        if (failure != tracker_failure_) {
+            if (error_code_ == tr_stat::Error::Ok) {
+                changed |= fields<TR_KEY_error_string>();
+                if (failure.empty() != tracker_failure_.empty()) {
+                    changed |= fields<TR_KEY_error>();
+                }
+            }
+            tracker_failure_ = failure;
+        }
+
         // rederive on every change, since an entry loaded in place may hold a new URL
         for (auto& tracker : tracker_stats_) {
             if (std::empty(tracker.sitename) || tracker.sitename_is_derived) {

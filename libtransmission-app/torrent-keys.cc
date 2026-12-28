@@ -71,6 +71,7 @@ constexpr auto MainStatsKeys = std::to_array<tr_quark>({
     TR_KEY_seed_ratio_mode,
     TR_KEY_size_when_done,
     TR_KEY_status,
+    TR_KEY_tracker_stats,
     TR_KEY_upload_ratio,
     TR_KEY_uploaded_ever,
     TR_KEY_webseeds_sending_to_us,

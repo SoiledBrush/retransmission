@@ -34,6 +34,7 @@
 
 #include <algorithm>
 #include <ranges>
+#include <tuple>
 #include <vector>
 
 namespace
@@ -48,9 +49,6 @@ struct Status {
 
 Status status(Row const& row)
 {
-    if (row.has_error()) {
-        return { _("Error"), "dialog-error-symbolic" };
-    }
     if (row.is_downloading()) {
         return { _("Downloading"), "go-down-symbolic" };
     }
@@ -69,12 +67,13 @@ Status status(Row const& row)
 class Cell : public Gtk::Box
 {
 public:
-    enum class Kind : uint8_t { Name, Progress, Text };
+    enum class Kind : uint8_t { Name, Progress, Text, Status };
     Cell(Kind kind, FormatCell text)
         : Gtk::Box(
               kind == Kind::Progress ? Gtk::Orientation::VERTICAL : Gtk::Orientation::HORIZONTAL,
               kind == Kind::Name ? 6 : 0)
         , text_(text)
+        , is_status_(kind == Kind::Status)
     {
         set_valign(Gtk::Align::CENTER);
         if (kind == Kind::Name) {
@@ -100,9 +99,12 @@ public:
                 label_.set_text(text);
             }
             if (icon_ != nullptr) {
-                icon_->set_from_icon_name(status(row).icon);
+                icon_->set_from_icon_name(row.has_error() ? "dialog-error-symbolic" : status(row).icon);
                 icon_->set_css_classes(torrent.get_css_classes());
                 set_tooltip_text(torrent.get_long_status_text());
+            }
+            if (is_status_) {
+                set_tooltip_text(row.has_error() ? text : Glib::ustring{});
             }
             if (bar_ != nullptr) {
                 bar_->set_fraction(torrent.get_percent_done_fraction());
@@ -119,6 +121,7 @@ public:
 
 private:
     FormatCell text_;
+    bool is_status_;
     Gtk::Label label_;
     Gtk::Image* icon_ = nullptr;
     Gtk::ProgressBar* bar_ = nullptr;
@@ -284,6 +287,22 @@ void add_header_menu(Gtk::ColumnView& view, Columns const& columns)
 }
 } // namespace
 
+Glib::ustring torrent_column_status(tr::app::Torrent const& row)
+{
+    auto const activity = Glib::ustring{ status(row).label };
+    if (!row.has_error()) {
+        return activity;
+    }
+    auto const error = tr::app::error_status(row);
+    auto reason = error ? std::string{ error->message } : std::string{ row.error_string().sv() };
+    std::ranges::replace(reason, '\n', ' ');
+    std::ranges::replace(reason, '\r', ' ');
+    if (reason.empty()) {
+        reason = _("Error");
+    }
+    return Glib::ustring::compose(_("%1 (%2)"), activity, reason);
+}
+
 sigslot::scoped_connection setup_torrent_columns(Gtk::ColumnView& view, TorrentListModel& model, tr::app::Session& core)
 {
     using Kind = Cell::Kind;
@@ -339,9 +358,15 @@ sigslot::scoped_connection setup_torrent_columns(Gtk::ColumnView& view, TorrentL
     add(
         "status",
         _("Status"),
-        125,
-        [](Torrent const& t) -> Glib::ustring { return status(t.get_shared()).label; },
-        [](Torrent const& t) { return std::pair{ t.get_shared().has_error(), t.get_shared().activity() }; });
+        285,
+        [](Torrent const& t) { return torrent_column_status(t.get_shared()); },
+        [](Torrent const& t) {
+            auto const& row = t.get_shared();
+            return std::tuple{ row.has_error(),
+                               row.activity(),
+                               row.has_error() ? row.error_string().sv() : std::string_view{} };
+        },
+        Kind::Status);
     add(
         "added",
         _("Added on"),

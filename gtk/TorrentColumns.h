@@ -11,9 +11,12 @@
 namespace tr::app
 {
 class Session;
-}
+class Torrent;
+} // namespace tr::app
 
 class TorrentListModel;
+
+[[nodiscard]] Glib::ustring torrent_column_status(tr::app::Torrent const& row);
 
 [[nodiscard]] sigslot::scoped_connection setup_torrent_columns(
     Gtk::ColumnView& view,
