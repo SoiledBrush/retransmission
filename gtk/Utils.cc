@@ -329,6 +329,12 @@ bool on_item_view_button_pressed(
     std::function<void(double, double)> const& callback)
 {
     if (context_menu_requested) {
+        // Leave header clicks to the column's own menu.
+        for (auto* widget = view.pick(event_x, event_y); widget != nullptr && widget != &view; widget = widget->get_parent()) {
+            if (widget->get_css_name() == "header") {
+                return false;
+            }
+        }
         if (auto const position = torrent_position_at(view, event_x, event_y); position.has_value()) {
             if (auto const selection_model = view.get_model(); !selection_model->is_selected(position.value())) {
                 selection_model->select_item(position.value(), true);

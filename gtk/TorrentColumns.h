@@ -6,6 +6,16 @@
 
 #include <gtkmm/columnview.h>
 
+#include <sigslot/signal.hpp>
+
+namespace tr::app
+{
+class Session;
+}
+
 class TorrentListModel;
 
-void setup_torrent_columns(Gtk::ColumnView& view, TorrentListModel& model);
+[[nodiscard]] sigslot::scoped_connection setup_torrent_columns(
+    Gtk::ColumnView& view,
+    TorrentListModel& model,
+    tr::app::Session& core);

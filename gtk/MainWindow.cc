@@ -168,6 +168,7 @@ private:
     std::vector<std::function<void()>> limit_menu_refreshers_;
 
 #if GTKMM_CHECK_VERSION(4, 0, 0)
+    sigslot::scoped_connection column_layout_tag_;
     Glib::RefPtr<Gtk::MultiSelection> selection_;
 #else
     TorrentCellRenderer* renderer_ = nullptr;
@@ -680,7 +681,7 @@ MainWindow::Impl::Impl(
     ratio_button->set_menu_model(createStatsMenu());
 
 #if GTKMM_CHECK_VERSION(4, 0, 0)
-    setup_torrent_columns(*view_, model);
+    column_layout_tag_ = setup_torrent_columns(*view_, model, core_);
 #endif
     init_view(view_, filter_->get_filter_model());
     filter_->signal_visible_count_changed().connect(sigc::mem_fun(*this, &Impl::update_filter_notice));
