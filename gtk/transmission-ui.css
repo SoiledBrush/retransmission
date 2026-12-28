@@ -138,3 +138,26 @@ frame + frame {
 .torrent-table image.tr-error {
     color: @tr_error_color;
 }
+
+.torrent-sidebar {
+    padding: 8px 6px;
+    background-color: alpha(currentColor, 0.025);
+}
+.torrent-sidebar entry {
+    margin: 0 2px;
+}
+.torrent-sidebar checkbutton {
+    font-weight: bold;
+    margin: 4px 3px;
+}
+.torrent-sidebar list {
+    background-color: transparent;
+}
+.torrent-sidebar row {
+    padding: 6px 7px;
+    border-radius: 5px;
+}
+.torrent-sidebar row label:last-child {
+    opacity: 0.8;
+    font-feature-settings: "tnum";
+}

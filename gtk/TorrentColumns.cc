@@ -251,7 +251,32 @@ void add_header_menu(Gtk::ColumnView& view, Columns const& columns)
         });
         actions->add_action(action);
         menu->append(widget->get_title(), "columns." + id);
-        widget->set_header_menu(menu);
+        auto const header = Gio::Menu::create();
+        auto const moves = Gio::Menu::create();
+        for (auto const step : { -1, 1 }) {
+            auto const key = (step < 0 ? "left-" : "right-") + id;
+            auto const move = Gio::SimpleAction::create(key);
+            move->signal_activate().connect([&view, column = widget, step](auto const&) {
+                auto const model = view.get_columns();
+                auto const count = static_cast<int>(model->get_n_items());
+                auto index = 0;
+                while (index < count && model->get_object(index) != column) {
+                    ++index;
+                }
+                for (index += step; index >= 0 && index < count; index += step) {
+                    auto const neighbor = std::dynamic_pointer_cast<Gtk::ColumnViewColumn>(model->get_object(index));
+                    if (neighbor->get_visible()) {
+                        view.insert_column(index, column);
+                        break;
+                    }
+                }
+            });
+            actions->add_action(move);
+            moves->append(step < 0 ? _("Move Left") : _("Move Right"), "columns." + key);
+        }
+        header->append_section(moves);
+        header->append_section(menu);
+        widget->set_header_menu(header);
     }
     view.insert_action_group("columns", actions);
     update();

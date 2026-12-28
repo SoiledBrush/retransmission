@@ -23,6 +23,7 @@
 namespace tr::app
 {
 class Prefs;
+class Session;
 } // namespace tr::app
 
 class TorrentListModel;
@@ -50,7 +51,8 @@ public:
         BaseObjectType* cast_item,
         Glib::RefPtr<Gtk::Builder> const& builder,
         TorrentListModel& model,
-        tr::app::Prefs& prefs);
+        tr::app::Prefs& prefs,
+        tr::app::Session& core);
     FilterBar(FilterBar&&) = delete;
     FilterBar(FilterBar const&) = delete;
     FilterBar& operator=(FilterBar&&) = delete;

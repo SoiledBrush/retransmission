@@ -641,7 +641,7 @@ MainWindow::Impl::Impl(
     , prefs_(prefs)
     , view_(gtr_get_widget<TorrentView>(builder, "torrents_view"))
     , toolbar_(gtr_get_widget<Gtk::Widget>(builder, "toolbar"))
-    , filter_(gtr_get_widget_derived<FilterBar>(builder, "filterbar", model, prefs_))
+    , filter_(gtr_get_widget_derived<FilterBar>(builder, "filterbar", model, prefs_, core_))
     , filter_notice_(gtr_get_widget<Gtk::Label>(builder, "filter_notice_label"))
     , status_(gtr_get_widget<Gtk::Widget>(builder, "statusbar"))
     , ul_lb_(gtr_get_widget<Gtk::Label>(builder, "upload_speed_label"))

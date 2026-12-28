@@ -186,7 +186,7 @@
         </item>
         <item>
           <attribute name="action">win.show-filterbar</attribute>
-          <attribute name="label" translatable="yes">_Filterbar</attribute>
+          <attribute name="label" translatable="yes">Filter _Sidebar</attribute>
         </item>
         <item>
           <attribute name="action">win.show-statusbar</attribute>

@@ -14,6 +14,9 @@
 
 #include <sigslot/signal.hpp>
 
+#include <optional>
+#include <string>
+
 namespace tr::app
 {
 class Prefs;
@@ -29,12 +32,15 @@ public:
 
     // refilters if the changed `fields` can change a match
     void update(Torrent::Fields const& fields);
+    void set_location_and_label(std::string directory, std::optional<std::string> label);
 
     [[nodiscard]] static Glib::RefPtr<TorrentFilter> create(tr::app::Prefs const& prefs);
 
 private:
     explicit TorrentFilter(tr::app::Prefs const& prefs);
 
+    std::string directory_;
+    std::optional<std::string> label_; // an empty label selects unlabeled torrents
     tr::app::TorrentFilter filter_;
     sigslot::scoped_connection changed_connection_;
 };

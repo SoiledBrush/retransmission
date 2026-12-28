@@ -12,6 +12,7 @@
 
 #include <glibmm/utility.h>
 
+#include <algorithm>
 #include <string>
 #include <string_view>
 
@@ -52,17 +53,31 @@ TorrentFilter::TorrentFilter(tr::app::Prefs const& prefs)
 
 bool TorrentFilter::match(Torrent const& torrent) const
 {
-    return filter_.matches(torrent.get_shared());
+    auto const& tor = torrent.get_shared();
+    if (!directory_.empty() && tor.download_dir().sv() != directory_) {
+        return false;
+    }
+    if (label_) {
+        auto const matches = label_->empty() ?
+            tor.labels().empty() :
+            std::ranges::any_of(tor.labels(), [this](auto const& label) { return label.sv() == *label_; });
+        if (!matches) {
+            return false;
+        }
+    }
+    return filter_.matches(tor);
 }
 
 bool TorrentFilter::matches_all() const
 {
-    return filter_.matches_all();
+    return !label_ && directory_.empty() && filter_.matches_all();
 }
 
 void TorrentFilter::update(Torrent::Fields const& fields)
 {
-    if ((fields & filter_.fields()).any()) {
+    using Row = tr::app::Torrent;
+    if ((fields & filter_.fields()).any() || (label_ && (fields & Row::fields<TR_KEY_labels>()).any()) ||
+        (!directory_.empty() && (fields & Row::fields<TR_KEY_download_dir>()).any())) {
         changed(Change::DIFFERENT);
     }
 }
@@ -71,4 +86,13 @@ Glib::RefPtr<TorrentFilter> TorrentFilter::create(tr::app::Prefs const& prefs)
 {
     // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
     return Glib::make_refptr_for_instance(new TorrentFilter(prefs));
+}
+
+void TorrentFilter::set_location_and_label(std::string directory, std::optional<std::string> label)
+{
+    if (directory_ != directory || label_ != label) {
+        directory_ = std::move(directory);
+        label_ = std::move(label);
+        changed(Change::DIFFERENT);
+    }
 }
