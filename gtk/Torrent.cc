@@ -512,14 +512,26 @@ Glib::RefPtr<TorrentIconType> Torrent::get_icon() const
     return impl_->get_icon();
 }
 
+namespace
+{
+// A ratio goal has its own column. Download completion stays full while seeding.
+auto download_progress(Shared const& torrent)
+{
+    if (torrent.is_seeding() || torrent.is_waiting_to_seed()) {
+        return tr::Values::Percent{ 1U, 1U };
+    }
+    return torrent.has_metadata() ? torrent.percent_done() : torrent.metadata_percent_complete();
+}
+} // namespace
+
 float Torrent::get_percent_done_fraction() const
 {
-    return static_cast<float>(impl_->look().bar.to_fraction());
+    return static_cast<float>(download_progress(get_shared()).to_fraction());
 }
 
 Glib::ustring Torrent::get_percent_done_text() const
 {
-    return fmt::format(fmt::runtime(_("{percent}%")), fmt::arg("percent", impl_->look().bar.to_whole_string()));
+    return fmt::format(fmt::runtime(_("{percent}%")), fmt::arg("percent", download_progress(get_shared()).to_whole_string()));
 }
 
 Glib::ustring Torrent::get_short_status_text() const

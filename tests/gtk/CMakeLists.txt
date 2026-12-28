@@ -62,4 +62,6 @@ add_trgtk_test(shutdown-status-test.cc)
 
 add_trgtk_test(timer-test.cc)
 
+add_trgtk_test(torrent-test.cc)
+
 add_trgtk_test(utils-test.cc)

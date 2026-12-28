@@ -368,7 +368,7 @@ void TorrentCellRenderer::Impl::render_compact(
     icon_renderer_->property_sensitive() = sensitive;
     icon_renderer_->render(context, widget, icon_area, icon_area, flags);
 
-    progress_renderer_->property_value() = static_cast<int>(100 * look.bar.to_fraction());
+    progress_renderer_->property_value() = static_cast<int>(100 * torrent.get_percent_done_fraction());
     progress_renderer_->property_text() = torrent.get_percent_done_text();
     progress_renderer_->property_sensitive() = sensitive;
     render_progress_bar(context, widget, prog_area, flags, progress_color);
@@ -492,7 +492,7 @@ void TorrentCellRenderer::Impl::render_full(
     text_renderer_->property_weight() = TR_PANGO_WEIGHT(NORMAL);
     text_renderer_->render(context, widget, prog_area, prog_area, flags);
 
-    progress_renderer_->property_value() = static_cast<int>(100 * look.bar.to_fraction());
+    progress_renderer_->property_value() = static_cast<int>(100 * torrent.get_percent_done_fraction());
     progress_renderer_->property_text() = Glib::ustring();
     progress_renderer_->property_sensitive() = sensitive;
     render_progress_bar(context, widget, prct_area, flags, progress_color);
