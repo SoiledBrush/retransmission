@@ -164,7 +164,7 @@ def convert_object(obj, parent_child, radio_groups):
         convert_dialog(obj)
     elif cls == 'GtkNotebook':
         convert_notebook(obj)
-    elif cls == 'GtkListView':
+    elif cls == 'GtkColumnView':
         convert_list_view(obj)
     elif cls == 'GtkBox' and 'toolbar' in props(obj).get('css-classes', prop('', '')).text.split():
         convert_toolbar(obj)

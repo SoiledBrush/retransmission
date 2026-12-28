@@ -71,7 +71,7 @@ namespace
     if (shows(Torrent::fields<TR_KEY_labels>())) {
         parts |= { DetailsPart::Labels };
     }
-    if (shows(TorrentInfo::Fields)) {
+    if (shows(TorrentInfo::Fields | Torrent::fields<TR_KEY_rate_download, TR_KEY_rate_upload, TR_KEY_peers_connected>())) {
         parts |= { DetailsPart::Info };
     }
     if (shows(TorrentOptions::Fields)) {

@@ -62,6 +62,10 @@ public:
 
     // Notifies the views of the properties that `fields`, the shared torrent's changed fields, affect.
     void update(Fields const& fields);
+    [[nodiscard]] auto& signal_row_changed() noexcept
+    {
+        return row_changed_;
+    }
 
     // Keeps a copy of the shared torrent, which its list is about to destroy,
     // so a view still holding this object reads the last values.
@@ -84,6 +88,7 @@ public:
 private:
     explicit Torrent(tr::app::Torrent const& torrent);
 
+    sigc::signal<void()> row_changed_;
     class Impl;
     std::unique_ptr<Impl> const impl_;
 };

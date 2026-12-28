@@ -113,18 +113,24 @@ horizontal]]></property>
           </object>
         </child>
         <child>
-          <object class="GtkScrolledWindow" id="torrents_view_scroll">
+          <object class="GtkPaned" id="torrent_panes">
+            <property name="orientation">vertical</property>
+            <property name="wide-handle">1</property>
             <property name="vexpand">1</property>
-            <property name="hscrollbar-policy">never</property>
-            <property name="has-frame">1</property>
-            <property name="child">
-              <object class="GtkListView" id="torrents_view">
-                <property name="tab-behavior">item</property>
+            <child>
+              <object class="GtkScrolledWindow" id="torrents_view_scroll">
+                <property name="vexpand">1</property>
+                <property name="has-frame">1</property>
+                <property name="child">
+                  <object class="GtkColumnView" id="torrents_view">
+                    <property name="tab-behavior">item</property>
+                  </object>
+                </property>
+                <style>
+                  <class name="tr-workarea"/>
+                </style>
               </object>
-            </property>
-            <style>
-              <class name="tr-workarea"/>
-            </style>
+            </child>
           </object>
         </child>
         <child>

@@ -68,6 +68,8 @@ target_sources(${TR_NAME}-gtk-lib
         Toolkit.cc
         Toolkit.h
         Torrent.cc
+        TorrentColumns.cc
+        TorrentColumns.h
         Torrent.h
         TorrentCellRenderer.cc
         TorrentCellRenderer.h

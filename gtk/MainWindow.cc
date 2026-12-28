@@ -52,10 +52,12 @@
 #include <sigslot/signal.hpp>
 
 #if GTKMM_CHECK_VERSION(4, 0, 0)
+#include "TorrentColumns.h"
+
 #include <gtkmm/gestureclick.h>
-#include <gtkmm/listitemfactory.h>
 #include <gtkmm/multiselection.h>
 #include <gtkmm/popovermenu.h>
+#include <gtkmm/sortlistmodel.h>
 #else
 #include <gdkmm/display.h>
 #include <gdkmm/window.h>
@@ -95,7 +97,7 @@ auto constexpr StatsMenuActionGroupName = "stats-menu"sv;
 
 class MainWindow::Impl
 {
-    using TorrentView = IF_GTKMM4(Gtk::ListView, Gtk::TreeView);
+    using TorrentView = IF_GTKMM4(Gtk::ColumnView, Gtk::TreeView);
     using TorrentViewSelection = IF_GTKMM4(Gtk::MultiSelection, Gtk::TreeSelection);
 
 public:
@@ -113,6 +115,7 @@ public:
     Impl& operator=(Impl&&) = delete;
 
     [[nodiscard]] Glib::RefPtr<TorrentViewSelection> get_selection() const;
+    Gtk::Paned* panes_;
 
     void refresh(tr::app::WindowParts parts, tr::app::TransferStats const& stats);
 
@@ -165,8 +168,6 @@ private:
     std::vector<std::function<void()>> limit_menu_refreshers_;
 
 #if GTKMM_CHECK_VERSION(4, 0, 0)
-    Glib::RefPtr<Gtk::ListItemFactory> item_factory_compact_;
-    Glib::RefPtr<Gtk::ListItemFactory> item_factory_full_;
     Glib::RefPtr<Gtk::MultiSelection> selection_;
 #else
     TorrentCellRenderer* renderer_ = nullptr;
@@ -220,35 +221,7 @@ void MainWindow::Impl::on_popup_menu([[maybe_unused]] double event_x, [[maybe_un
 namespace
 {
 
-#if GTKMM_CHECK_VERSION(4, 0, 0)
-
-class GtrStrvBuilderDeleter
-{
-public:
-    void operator()(GStrvBuilder* builder) const
-    {
-        if (builder != nullptr) {
-            g_strv_builder_unref(builder);
-        }
-    }
-};
-
-using GtrStrvBuilderPtr = std::unique_ptr<GStrvBuilder, GtrStrvBuilderDeleter>;
-
-GStrv gtr_strv_join(GObject* /*object*/, GStrv lhs, GStrv rhs)
-{
-    auto const builder = GtrStrvBuilderPtr(g_strv_builder_new());
-    if (builder == nullptr) {
-        return nullptr;
-    }
-
-    g_strv_builder_addv(builder.get(), const_cast<char const**>(lhs)); // NOLINT(cppcoreguidelines-pro-type-const-cast)
-    g_strv_builder_addv(builder.get(), const_cast<char const**>(rhs)); // NOLINT(cppcoreguidelines-pro-type-const-cast)
-
-    return g_strv_builder_end(builder.get());
-}
-
-#else
+#if !GTKMM_CHECK_VERSION(4, 0, 0)
 
 bool tree_view_search_equal_func(
     Glib::RefPtr<Gtk::TreeModel> const& /*model*/,
@@ -271,28 +244,15 @@ bool tree_view_search_equal_func(
 void MainWindow::Impl::init_view(TorrentView* view, Glib::RefPtr<FilterBar::Model> const& model)
 {
 #if GTKMM_CHECK_VERSION(4, 0, 0)
-    auto const create_builder_list_item_factory = [](std::string const& filename) {
-        auto builder_scope = Glib::wrap(G_OBJECT(gtk_builder_cscope_new()));
-        gtk_builder_cscope_add_callback(GTK_BUILDER_CSCOPE(builder_scope->gobj()), gtr_strv_join);
-
-        return Glib::wrap(gtk_builder_list_item_factory_new_from_resource(
-            GTK_BUILDER_SCOPE(builder_scope->gobj()),
-            gtr_get_full_resource_path(filename).c_str()));
-    };
-
-    item_factory_compact_ = create_builder_list_item_factory("TorrentListItemCompact.ui"s);
-    item_factory_full_ = create_builder_list_item_factory("TorrentListItemFull.ui"s);
-
     view->signal_activate().connect([](guint /*position*/) { gtr_action_activate("show-torrent-properties"); });
 
-    selection_ = Gtk::MultiSelection::create(model);
+    selection_ = Gtk::MultiSelection::create(Gtk::SortListModel::create(model, view->get_sorter()));
     selection_->signal_selection_changed().connect(
         [this](guint /*position*/, guint /*n_items*/) { signal_selection_changed_.emit(); });
     // the selection loses the rows the model loses without `selection-changed`
     selection_->signal_items_changed().connect(
         [this](guint /*position*/, guint /*removed*/, guint /*added*/) { signal_selection_changed_.emit(); });
 
-    view->set_factory(prefs_.get<bool>(TR_KEY_compact_view) ? item_factory_compact_ : item_factory_full_);
     view->set_model(selection_);
 #else
     static auto const& torrent_cols = Torrent::get_columns();
@@ -332,7 +292,11 @@ void MainWindow::Impl::prefsChanged(tr_quark const key)
     switch (key) {
     case TR_KEY_compact_view:
 #if GTKMM_CHECK_VERSION(4, 0, 0)
-        view_->set_factory(prefs_.get<bool>(key) ? item_factory_compact_ : item_factory_full_);
+        if (prefs_.get<bool>(key)) {
+            view_->add_css_class("compact");
+        } else {
+            view_->remove_css_class("compact");
+        }
 #else
         renderer_->property_compact() = prefs_.get<bool>(key);
         // the cell size changed; GtkTreeView has no call to revalidate its fixed-height rows,
@@ -344,6 +308,12 @@ void MainWindow::Impl::prefsChanged(tr_quark const key)
 #endif
         break;
 
+#if GTKMM_CHECK_VERSION(4, 0, 0)
+    case TR_KEY_sort_mode:
+    case TR_KEY_sort_reversed:
+        view_->sort_by_column({}, Gtk::SortType::ASCENDING);
+        break;
+#endif
     case TR_KEY_show_statusbar:
         status_->set_visible(prefs_.get<bool>(key));
         break;
@@ -652,6 +622,11 @@ void MainWindow::Impl::refresh_network_indicator() const
 
 MainWindow::~MainWindow() = default;
 
+Gtk::Paned& MainWindow::torrent_panes()
+{
+    return *impl_->panes_;
+}
+
 MainWindow::Impl::Impl(
     MainWindow& window,
     Glib::RefPtr<Gtk::Builder> const& builder,
@@ -659,7 +634,8 @@ MainWindow::Impl::Impl(
     tr::app::Session& core,
     TorrentListModel& model,
     Prefs& prefs)
-    : window_(window)
+    : panes_(gtr_get_widget<Gtk::Paned>(builder, "torrent_panes"))
+    , window_(window)
     , core_(core)
     , prefs_(prefs)
     , view_(gtr_get_widget<TorrentView>(builder, "torrents_view"))
@@ -703,6 +679,9 @@ MainWindow::Impl::Impl(
     auto* ratio_button = gtr_get_widget<Gtk::MenuButton>(builder, "ratio_button");
     ratio_button->set_menu_model(createStatsMenu());
 
+#if GTKMM_CHECK_VERSION(4, 0, 0)
+    setup_torrent_columns(*view_, model);
+#endif
     init_view(view_, filter_->get_filter_model());
     filter_->signal_visible_count_changed().connect(sigc::mem_fun(*this, &Impl::update_filter_notice));
 

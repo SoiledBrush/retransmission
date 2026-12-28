@@ -99,3 +99,42 @@ frame > grid {
 frame + frame {
     margin-top: 6px;
 }
+
+.torrent-table cell {
+    padding: 5px 6px;
+}
+.torrent-table.compact cell {
+    padding: 1px 6px;
+}
+.torrent-table progressbar trough,
+.torrent-table progressbar progress {
+    min-height: 2px;
+    border: none;
+}
+.torrent-properties > header {
+    padding: 3px;
+}
+.torrent-properties > header tab {
+    min-height: 26px;
+    padding: 2px 12px;
+    border-radius: 5px;
+    box-shadow: none;
+}
+.torrent-properties > header tab:checked {
+    background-color: alpha(currentColor, 0.14);
+}
+.torrent-table row {
+    padding: 0;
+}
+.torrent-table progressbar trough {
+    min-width: 40px;
+}
+.torrent-table image.tr-transfer-down {
+    color: @tr_transfer_down_color;
+}
+.torrent-table image.tr-transfer-up {
+    color: @tr_transfer_up_color;
+}
+.torrent-table image.tr-error {
+    color: @tr_error_color;
+}

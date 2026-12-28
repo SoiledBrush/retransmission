@@ -20,6 +20,7 @@ gtk/SessionDialog.cc
 gtk/StatsDialog.cc
 gtk/SystemTrayIcon.cc
 gtk/Torrent.cc
+gtk/TorrentColumns.cc
 gtk/retransmission-gtk.desktop.in
 gtk/retransmission-gtk.metainfo.xml.in
 gtk/transmission-menus.ui

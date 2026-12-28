@@ -295,8 +295,7 @@ bool on_item_view_button_pressed(
 namespace
 {
 
-// NOTE: Estimated position (`get_position_from_allocation` vfunc is private)
-[[nodiscard]] std::optional<guint> get_position_from_allocation(Gtk::ListView& view, double view_x, double view_y)
+[[nodiscard]] std::optional<guint> torrent_position_at(Gtk::ColumnView& view, double view_x, double view_y)
 {
     auto* child = view.pick(view_x, view_y);
     while (child != nullptr && child->get_css_name() != "row") {
@@ -307,23 +306,30 @@ namespace
         return {};
     }
 
-    double top_x = 0;
-    double top_y = 0;
-    child->translate_coordinates(view, 0, 0, top_x, top_y);
-    return static_cast<guint>((top_y + view.get_vadjustment()->get_value()) / child->get_allocated_height());
+    // A row contains column cells. Their list items track moves during sorting.
+    for (auto* cell = child->get_first_child(); cell != nullptr; cell = cell->get_next_sibling()) {
+        auto* content = cell->get_first_child();
+        if (content != nullptr) {
+            auto* item = g_object_get_data(G_OBJECT(content->gobj()), "torrent-item");
+            if (item != nullptr) {
+                return gtk_list_item_get_position(GTK_LIST_ITEM(item));
+            }
+        }
+    }
+    return {};
 }
 
 } // namespace
 
 bool on_item_view_button_pressed(
-    Gtk::ListView& view,
+    Gtk::ColumnView& view,
     double event_x,
     double event_y,
     bool context_menu_requested,
     std::function<void(double, double)> const& callback)
 {
     if (context_menu_requested) {
-        if (auto const position = get_position_from_allocation(view, event_x, event_y); position.has_value()) {
+        if (auto const position = torrent_position_at(view, event_x, event_y); position.has_value()) {
             if (auto const selection_model = view.get_model(); !selection_model->is_selected(position.value())) {
                 selection_model->select_item(position.value(), true);
             }
@@ -353,9 +359,15 @@ void on_item_view_button_released(Gtk::TreeView& view, double const event_x, dou
 
 #if GTKMM_CHECK_VERSION(4, 0, 0)
 
-void on_item_view_button_released(Gtk::ListView& view, double const event_x, double const event_y)
+void on_item_view_button_released(Gtk::ColumnView& view, double const event_x, double const event_y)
 {
-    if (!get_position_from_allocation(view, event_x, event_y).has_value()) {
+    // Sorting or resizing a column must leave the selection intact.
+    for (auto* widget = view.pick(event_x, event_y); widget != nullptr && widget != &view; widget = widget->get_parent()) {
+        if (widget->get_css_name() == "header" || widget->get_css_name() == "row") {
+            return;
+        }
+    }
+    if (event_y >= 0 && event_y < view.get_height()) {
         view.get_model()->unselect_all();
     }
 }
@@ -372,7 +384,7 @@ void on_item_view_button_released(Gtk::ListView& view, double const event_x, dou
     return { event_x, event_y };
 }
 
-[[nodiscard]] std::pair<int, int> convert_widget_to_bin_window_coords(Gtk::ListView const& /*view*/, int view_x, int view_y)
+[[nodiscard]] std::pair<int, int> convert_widget_to_bin_window_coords(Gtk::ColumnView const& /*view*/, int view_x, int view_y)
 {
     return { view_x, view_y };
 }
@@ -450,7 +462,7 @@ void setup_item_view_button_event_handling(
 #if GTKMM_CHECK_VERSION(4, 0, 0)
 
 void setup_item_view_button_event_handling(
-    Gtk::ListView& view,
+    Gtk::ColumnView& view,
     std::function<bool(guint, TrGdkModifierType, double, double, bool)> const& press_callback)
 {
     setup_item_view_button_event_handling_impl(view, press_callback);

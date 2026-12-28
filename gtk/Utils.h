@@ -28,7 +28,7 @@
 #include <glibmm/variant.h>
 
 #if GTKMM_CHECK_VERSION(4, 0, 0)
-#include <gtkmm/listview.h>
+#include <gtkmm/columnview.h>
 #endif
 
 #include <sigc++/connection.h>
@@ -174,7 +174,7 @@ bool on_item_view_button_pressed(
     std::function<void(double, double)> const& callback = {});
 #if GTKMM_CHECK_VERSION(4, 0, 0)
 bool on_item_view_button_pressed(
-    Gtk::ListView& view,
+    Gtk::ColumnView& view,
     double event_x,
     double event_y,
     bool context_menu_requested,
@@ -189,7 +189,7 @@ void setup_item_view_button_event_handling(
     std::function<bool(guint, TrGdkModifierType, double, double, bool)> const& press_callback = {});
 #if GTKMM_CHECK_VERSION(4, 0, 0)
 void setup_item_view_button_event_handling(
-    Gtk::ListView& view,
+    Gtk::ColumnView& view,
     std::function<bool(guint, TrGdkModifierType, double, double, bool)> const& press_callback = {});
 #endif
 

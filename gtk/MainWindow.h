@@ -11,6 +11,7 @@
 #include <gtkmm/application.h>
 #include <gtkmm/applicationwindow.h>
 #include <gtkmm/builder.h>
+#include <gtkmm/paned.h>
 
 #include <giomm/actiongroup.h>
 
@@ -56,6 +57,7 @@ public:
     void select_all();
     void unselect_all();
 
+    Gtk::Paned& torrent_panes();
     void set_busy(bool isBusy);
     // paints the title, the statusbar and the network indicator, as `parts` names them
     void refresh(tr::app::WindowParts parts, tr::app::TransferStats const& stats);

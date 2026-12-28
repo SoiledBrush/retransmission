@@ -550,6 +550,7 @@ std::vector<Glib::ustring> Torrent::get_css_classes() const
 void Torrent::update(Fields const& fields)
 {
     impl_->update(fields);
+    row_changed_.emit();
 }
 
 void Torrent::detach()

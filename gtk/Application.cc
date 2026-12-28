@@ -298,11 +298,16 @@ void Application::Impl::show_config_dir_busy()
 
 void Application::Impl::show_details_dialog(std::vector<tr_torrent_id_t> const& ids)
 {
+#if GTKMM_CHECK_VERSION(4, 0, 0)
+    details_->set_torrents(ids);
+    details_->reveal();
+#else
     gtr_window_present_single(details_, [this, &ids] {
         auto dialog = DetailsDialog::create(*wind_, *core_, *model_, prefs_);
         dialog->set_torrents(ids);
         return dialog;
     });
+#endif
 }
 
 void Application::Impl::refresh_window(tr::app::WindowParts const parts)
@@ -720,6 +725,10 @@ bool Application::Impl::winclose()
 
 void Application::Impl::main_window_setup()
 {
+#if GTKMM_CHECK_VERSION(4, 0, 0)
+    details_ = DetailsDialog::create(*wind_, *core_, *model_, prefs_);
+    details_->dock(wind_->torrent_panes());
+#endif
     wind_->signal_selection_changed().connect([this] { window_refresh_->selection_changed(); });
     gtr_window_on_close(*wind_, sigc::mem_fun(*this, &Impl::winclose));
 
@@ -874,7 +883,7 @@ void Application::Impl::on_rename_failed(tr::app::Session::RenameError const& er
             fmt::arg("path", error.new_name),
             fmt::arg("error", gtr_request_error_text(error.error))),
         error.may_fix_by_editing() ? _("Please correct the errors and try again.") : Glib::ustring{},
-        details_.get());
+        IF_GTKMM4(wind_.get(), details_.get()));
 }
 
 void Application::Impl::on_stats_reset_failed(tr::app::RequestError const& error) const
@@ -889,7 +898,7 @@ void Application::Impl::on_session_set_failed(tr::app::RequestError const& error
 
 void Application::Impl::on_torrent_edit_failed(tr::app::RequestError const& error) const
 {
-    show_error(_("Couldn't edit torrent"), gtr_request_error_text(error), details_.get());
+    show_error(_("Couldn't edit torrent"), gtr_request_error_text(error), IF_GTKMM4(wind_.get(), details_.get()));
 }
 
 // a modal error box on `parent` (or the main window); `secondary` may be empty

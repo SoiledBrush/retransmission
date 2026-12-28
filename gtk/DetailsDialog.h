@@ -5,10 +5,13 @@
 
 #pragma once
 
+#include "GtkCompat.h"
+
 #include <libtransmission/types.h>
 
 #include <gtkmm/builder.h>
 #include <gtkmm/dialog.h>
+#include <gtkmm/paned.h>
 #include <gtkmm/window.h>
 
 #include <glibmm/refptr.h>
@@ -45,6 +48,11 @@ public:
         tr::app::Session& core,
         TorrentListModel& model,
         tr::app::Prefs& prefs);
+
+#if GTKMM_CHECK_VERSION(4, 0, 0)
+    void dock(Gtk::Paned& panes);
+    void reveal();
+#endif
 
     void set_torrents(std::vector<tr_torrent_id_t> const& torrent_ids);
 

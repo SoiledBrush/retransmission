@@ -35,6 +35,7 @@
 
 #include <gdkmm/pixbuf.h>
 #include <gtkmm/adjustment.h>
+#include <gtkmm/box.h>
 #include <gtkmm/button.h>
 #include <gtkmm/cellrendererpixbuf.h>
 #include <gtkmm/cellrendererprogress.h>
@@ -42,6 +43,7 @@
 #include <gtkmm/checkbutton.h>
 #include <gtkmm/combobox.h>
 #include <gtkmm/entry.h>
+#include <gtkmm/grid.h>
 #include <gtkmm/label.h>
 #include <gtkmm/liststore.h>
 #include <gtkmm/notebook.h>
@@ -262,6 +264,14 @@ public:
     }
 
     void set_torrents(std::vector<tr_torrent_id_t> torrent_ids);
+    Gtk::Notebook& pages()
+    {
+        return *pages_;
+    }
+    Gtk::Window& parent()
+    {
+        return gtr_widget_get_window(*pages_);
+    }
 
     // redraws `parts`; with no torrent shown, they show none
     void refresh(tr::app::DetailsParts const& parts = tr::app::AllDetailsParts);
@@ -364,7 +374,10 @@ private:
     tr::app::KeyedRows<std::pair<tr_torrent_id_t, std::string>, Gtk::TreeRowReference> webseed_rows_;
     Glib::RefPtr<Gtk::ListStore> peer_store_;
     Glib::RefPtr<Gtk::ListStore> webseed_store_;
-    Gtk::ScrolledWindow* webseed_view_ = nullptr;
+    Gtk::Label* download_rate_ = nullptr;
+    Gtk::Label* upload_rate_ = nullptr;
+    Gtk::Label* connected_ = nullptr;
+    Gtk::Notebook* pages_ = nullptr;
     Gtk::TreeView* peer_view_ = nullptr;
     Gtk::CheckButton* more_peer_details_check_ = nullptr;
 
@@ -702,7 +715,10 @@ void DetailsDialog::Impl::refreshInfo(std::vector<tr::app::Torrent const*> const
     if (!info) {
         Glib::ustring const none = _("None");
         for (
-            auto* const label : { privacy_lb_,
+            auto* const label : { download_rate_,
+                                  upload_rate_,
+                                  connected_,
+                                  privacy_lb_,
                                   added_lb_,
                                   origin_lb_,
                                   destination_lb_,
@@ -725,6 +741,18 @@ void DetailsDialog::Impl::refreshInfo(std::vector<tr::app::Torrent const*> const
 
     Glib::ustring const mixed = _("Mixed");
     Glib::ustring const unknown = _("Unknown");
+
+    auto down = Speed{};
+    auto up = Speed{};
+    auto connected = size_t{};
+    for (auto const* torrent : torrents) {
+        down += torrent->download_speed();
+        up += torrent->upload_speed();
+        connected += torrent->peers_connected();
+    }
+    gtr_label_set_text(*download_rate_, down.to_string());
+    gtr_label_set_text(*upload_rate_, up.to_string());
+    gtr_label_set_text(*connected_, std::to_string(connected));
 
     if (!info->is_private) {
         gtr_label_set_text(*privacy_lb_, mixed);
@@ -971,13 +999,10 @@ void DetailsDialog::Impl::refreshPeerList(std::vector<tr::app::Torrent const*> c
 
 void DetailsDialog::Impl::refreshWebseedList(std::vector<tr::app::Torrent const*> const& torrents)
 {
-    auto has_any_webseeds = false;
     auto const& store = webseed_store_;
 
     for (auto const* const tor : torrents) {
         for (auto const& webseed : tor->webseeds()) {
-            has_any_webseeds = true;
-
             auto const set_speed = [&webseed](Gtk::TreeModel::iterator const& iter) {
                 (*iter)[webseed_cols.download_rate_speed] = webseed.download_speed;
                 (*iter)[webseed_cols.download_rate_string] = webseed.is_downloading ? webseed.download_speed.to_string() :
@@ -997,9 +1022,6 @@ void DetailsDialog::Impl::refreshWebseedList(std::vector<tr::app::Torrent const*
     }
 
     webseed_rows_.remove_unseen([&store](Gtk::TreeRowReference const& ref) { store->erase(store->get_iter(ref.get_path())); });
-
-    // most torrents have no webseeds: don't spend space on an empty list
-    webseed_view_->set_visible(has_any_webseeds);
 }
 
 void DetailsDialog::Impl::refreshPeers(std::vector<tr::app::Torrent const*> const& torrents)
@@ -1427,7 +1449,7 @@ public:
     TrackersDialog(
         BaseObjectType* cast_item,
         Glib::RefPtr<Gtk::Builder> const& builder,
-        DetailsDialog& parent,
+        Gtk::Window& parent,
         tr::app::Session& core,
         TrackerTextForm::Mode mode,
         std::span<tr::app::Torrent const* const> torrents);
@@ -1439,7 +1461,7 @@ public:
 
     // Shows a dialog that keeps itself until it closes: Add for `torrents`, or Edit for the one in it.
     static void open(
-        DetailsDialog& parent,
+        Gtk::Window& parent,
         tr::app::Session& core,
         TrackerTextForm::Mode mode,
         std::span<tr::app::Torrent const* const> torrents);
@@ -1459,7 +1481,7 @@ private:
 TrackersDialog::TrackersDialog(
     BaseObjectType* const cast_item,
     Glib::RefPtr<Gtk::Builder> const& builder,
-    DetailsDialog& parent,
+    Gtk::Window& parent,
     tr::app::Session& core,
     TrackerTextForm::Mode const mode,
     std::span<tr::app::Torrent const* const> const torrents)
@@ -1492,7 +1514,7 @@ TrackersDialog::TrackersDialog(
 }
 
 void TrackersDialog::open(
-    DetailsDialog& parent,
+    Gtk::Window& parent,
     tr::app::Session& core,
     TrackerTextForm::Mode const mode,
     std::span<tr::app::Torrent const* const> const torrents)
@@ -1551,13 +1573,13 @@ void TrackersDialog::on_done(std::optional<tr::app::RequestError> const& error)
 
 void DetailsDialog::Impl::on_tracker_list_add_button_clicked()
 {
-    TrackersDialog::open(dialog_, core_, TrackerTextForm::Mode::Add, details_.torrents());
+    TrackersDialog::open(parent(), core_, TrackerTextForm::Mode::Add, details_.torrents());
 }
 
 void DetailsDialog::Impl::on_edit_trackers()
 {
     if (auto const* const tor = trackers_.actions({}).edit; tor != nullptr) {
-        TrackersDialog::open(dialog_, core_, TrackerTextForm::Mode::Edit, std::span{ &tor, 1U });
+        TrackersDialog::open(parent(), core_, TrackerTextForm::Mode::Edit, std::span{ &tor, 1U });
     }
 }
 
@@ -1573,7 +1595,7 @@ void DetailsDialog::Impl::on_trackers_removed(std::optional<tr::app::RequestErro
     refresh_tracker_buttons();
 
     if (error) {
-        gtr_show_error(dialog_, _("Couldn't save the tracker list"), gtr_request_error_text(*error));
+        gtr_show_error(parent(), _("Couldn't save the tracker list"), gtr_request_error_text(*error));
     }
 }
 
@@ -1697,6 +1719,32 @@ DetailsDialog::DetailsDialog(
 
 DetailsDialog::~DetailsDialog() = default;
 
+#if GTKMM_CHECK_VERSION(4, 0, 0)
+void DetailsDialog::dock(Gtk::Paned& panes)
+{
+    auto& pages = impl_->pages();
+    pages.reference();
+    get_content_area()->remove(pages);
+    panes.set_end_child(pages);
+    pages.unreference();
+    panes.set_resize_end_child(false);
+    pages.set_size_request(-1, 125);
+    pages.add_css_class("torrent-properties");
+    pages.set_visible(false);
+}
+
+void DetailsDialog::reveal()
+{
+    auto& pages = impl_->pages();
+    pages.set_visible(true);
+    auto& panes = dynamic_cast<Gtk::Paned&>(*pages.get_parent());
+    if (pages.get_height() < 60 && panes.get_height() > 0) {
+        panes.set_position(std::max(100, panes.get_height() - 260));
+    }
+    pages.grab_focus();
+}
+#endif
+
 DetailsDialog::Impl::Impl(
     DetailsDialog& dialog,
     Glib::RefPtr<Gtk::Builder> const& builder,
@@ -1752,7 +1800,7 @@ DetailsDialog::Impl::Impl(
     , privacy_lb_(gtr_get_widget<Gtk::Label>(builder, "privacy_value_label"))
     , origin_lb_(gtr_get_widget<Gtk::Label>(builder, "origin_value_label"))
     , destination_lb_(gtr_get_widget<Gtk::Label>(builder, "location_value_label"))
-    , webseed_view_(gtr_get_widget<Gtk::ScrolledWindow>(builder, "webseeds_view_scroll"))
+    , pages_(gtr_get_widget<Gtk::Notebook>(builder, "dialog_pages"))
     , peer_view_(gtr_get_widget<Gtk::TreeView>(builder, "peers_view"))
     , more_peer_details_check_(gtr_get_widget<Gtk::CheckButton>(builder, "more_peer_details_check"))
     , add_tracker_button_(gtr_get_widget<Gtk::Button>(builder, "add_tracker_button"))
@@ -1785,6 +1833,24 @@ DetailsDialog::Impl::Impl(
         dialog_.unset_focus();
     });
 
+    auto* activity = gtr_get_widget<Gtk::Grid>(builder, "activity_section_layout");
+    auto const add_activity = [activity](int row, Glib::ustring const& title) {
+        activity->insert_row(row);
+        auto* caption = Gtk::make_managed<Gtk::Label>(title);
+        auto* value = Gtk::make_managed<Gtk::Label>();
+        caption->set_xalign(0.F);
+        value->set_xalign(0.F);
+        value->set_selectable(true);
+        activity->attach(*caption, 0, row);
+        activity->attach(*value, 1, row);
+        caption->show();
+        value->show();
+        return value;
+    };
+    download_rate_ = add_activity(4, _("Download speed:"));
+    upload_rate_ = add_activity(5, _("Upload speed:"));
+    connected_ = add_activity(6, _("Connected peers:"));
+
     info_page_init(builder);
     peer_page_init(builder);
     tracker_page_init(builder);
@@ -1796,11 +1862,12 @@ DetailsDialog::Impl::Impl(
     // the details learn which page is shown
     using tr::app::DetailsPart;
     auto const page_parts = std::array{
-        std::pair{ gtr_get_widget<Gtk::Widget>(builder, "info_page_layout"), DetailsPart::Info },
+        std::pair{ gtr_get_widget<Gtk::Widget>(builder, "info_scroll"), DetailsPart::Info },
+        std::pair{ gtr_get_widget<Gtk::Widget>(builder, "webseeds_view_scroll"), DetailsPart::Peers },
         std::pair{ gtr_get_widget<Gtk::Widget>(builder, "peers_page_layout"), DetailsPart::Peers },
         std::pair{ gtr_get_widget<Gtk::Widget>(builder, "trackers_page_layout"), DetailsPart::Trackers },
         std::pair{ gtr_get_widget<Gtk::Widget>(builder, "files_page_layout"), DetailsPart::Files },
-        std::pair{ gtr_get_widget<Gtk::Widget>(builder, "options_page_layout"), DetailsPart::Options },
+        std::pair{ gtr_get_widget<Gtk::Widget>(builder, "options_scroll"), DetailsPart::Options },
     };
     auto const show_page = [this, page_parts](Gtk::Widget const* const page) {
         for (auto const& [page_widget, part] : page_parts) {
@@ -1810,7 +1877,14 @@ DetailsDialog::Impl::Impl(
         }
     };
 
-    auto* const n = gtr_get_widget<Gtk::Notebook>(builder, "dialog_pages");
+    auto* const n = pages_;
+    n->set_scrollable(true);
+#if GTKMM_CHECK_VERSION(4, 0, 0)
+    auto* info = gtr_get_widget<Gtk::Box>(builder, "info_page_layout");
+    info->set_orientation(Gtk::Orientation::HORIZONTAL);
+    info->set_homogeneous(true);
+    info->set_spacing(16);
+#endif
     n->set_current_page(static_cast<int>(last_page_));
     show_page(n->get_nth_page(n->get_current_page()));
     page_switch_tag_ = n->signal_switch_page().connect([show_page](Gtk::Widget* const page, guint const page_number) {
@@ -1822,6 +1896,15 @@ DetailsDialog::Impl::Impl(
 void DetailsDialog::set_torrents(std::vector<tr_torrent_id_t> const& ids)
 {
     impl_->set_torrents(ids);
+#if GTKMM_CHECK_VERSION(4, 0, 0)
+    auto& pages = impl_->pages();
+    auto& panes = dynamic_cast<Gtk::Paned&>(*pages.get_parent());
+    if (!ids.empty() && !panes.property_position_set() && panes.get_height() > 0) {
+        auto const height = panes.get_height();
+        panes.set_position(height - std::clamp(height * 2 / 5, 140, 360));
+    }
+    pages.set_visible(!ids.empty());
+#endif
 }
 
 void DetailsDialog::Impl::set_torrents(std::vector<tr_torrent_id_t> ids)
