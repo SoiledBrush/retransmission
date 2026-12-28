@@ -13,18 +13,98 @@
 #include <libtransmission-app/session-source.h>
 #include <libtransmission-app/session.h>
 
+#include <gtkmm/button.h>
 #include <gtkmm/checkbutton.h>
 #include <gtkmm/entry.h>
+#include <gtkmm/grid.h>
 #include <gtkmm/spinbutton.h>
 #include <gtkmm/widget.h>
 
+#include <glibmm/base64.h>
+#include <glibmm/fileutils.h>
 #include <glibmm/i18n.h>
+#include <glibmm/keyfile.h>
+#include <glibmm/miscutils.h>
 
 #include <fmt/format.h>
 
+#include <algorithm>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
+
+namespace
+{
+using Mounts = tr::app::MountedDirectories;
+
+std::string mount_group(tr::app::SessionSource const& source)
+{
+    auto const s = source.normalized();
+    return Glib::Base64::encode(fmt::format("{}://[{}]:{}{}", s.https ? "https" : "http", s.host, s.port, s.url_base_path));
+}
+
+class MountSettings
+{
+public:
+    explicit MountSettings(tr::app::Session const& core)
+        : path_(Glib::build_filename(core.config_dir(), "mounted-directories.ini"))
+    {
+        if (g_file_test(path_.c_str(), G_FILE_TEST_EXISTS)) {
+            file_->load_from_file(path_);
+        }
+    }
+
+    Mounts read(std::string const& group) const
+    {
+        Mounts result;
+        if (file_->has_group(group)) {
+            auto const paths = file_->get_string_list(group, "paths");
+            for (size_t i = 1; i < paths.size(); i += 2) {
+                result.add(paths[i - 1].raw(), paths[i].raw());
+            }
+        }
+        return result;
+    }
+
+    void save(std::string const& group, Mounts const& mounts)
+    {
+        if (mounts == read(group)) {
+            return;
+        }
+        if (mounts.empty()) {
+            file_->remove_group(group);
+        } else {
+            auto paths = std::vector<Glib::ustring>{};
+            for (auto const& mount : mounts.entries()) {
+                paths.emplace_back(mount.local);
+                paths.emplace_back(mount.remote);
+            }
+            file_->set_string_list(group, "paths", paths);
+        }
+        file_->save_to_file(path_);
+    }
+
+private:
+    std::string path_;
+#if GTKMM_CHECK_VERSION(4, 0, 0)
+    Glib::RefPtr<Glib::KeyFile> file_ = Glib::KeyFile::create();
+#else
+    std::unique_ptr<Glib::KeyFile> file_ = std::make_unique<Glib::KeyFile>();
+#endif
+};
+} // namespace
+
+void SessionDialog::load_mounts(tr::app::Session& core, tr::app::Prefs const& prefs)
+{
+    auto const source = tr::app::SessionSource::from_prefs(prefs);
+    try {
+        core.set_mounts(source.remote ? MountSettings{ core }.read(mount_group(source)) : Mounts{});
+    } catch (Glib::Error const& error) {
+        core.set_mounts({});
+        g_warning("Cannot read mounted directories: %s", std::string{ error.what() }.c_str());
+    }
+}
 
 class SessionDialog::Impl
 {
@@ -43,6 +123,17 @@ private:
     void resensitize() const;
     void on_response(int response);
 
+    void add_mount(std::string const& local, std::string const& remote);
+    void switch_mounts();
+    struct Row {
+        Gtk::Entry* local;
+        Gtk::Entry* remote;
+    };
+    Gtk::Grid* grid_;
+    Gtk::Widget* mount_frame_;
+    std::vector<Row> rows_;
+    std::string group_;
+    std::map<std::string, std::vector<Mounts::Mount>> drafts_;
     SessionDialog& dialog_;
     tr::app::Session& core_;
 
@@ -85,7 +176,63 @@ void SessionDialog::Impl::resensitize() const
         widget->set_sensitive(source.has_credentials());
     }
 
+    mount_frame_->set_visible(source.remote);
     dialog_.set_response_sensitive(TR_GTK_RESPONSE_TYPE(OK), !source.problem());
+}
+
+void SessionDialog::Impl::add_mount(std::string const& local, std::string const& remote)
+{
+    auto* left = Gtk::make_managed<Gtk::Entry>();
+    auto* right = Gtk::make_managed<Gtk::Entry>();
+    auto* remove = Gtk::make_managed<Gtk::Button>(_("Remove"));
+    left->set_text(local);
+    right->set_text(remote);
+    left->set_placeholder_text(_("/mnt/downloads"));
+    right->set_placeholder_text(_("/data"));
+    left->set_hexpand(true);
+    right->set_hexpand(true);
+    rows_.push_back({ left, right });
+    auto const row = static_cast<int>(rows_.size());
+    grid_->attach(*left, 0, row);
+    grid_->attach(*right, 1, row);
+    grid_->attach(*remove, 2, row);
+    left->show();
+    right->show();
+    remove->show();
+    remove->signal_clicked().connect([this, left] {
+        auto const it = std::ranges::find(rows_, left, &Row::local);
+        auto const index = static_cast<int>(it - rows_.begin());
+        rows_.erase(it);
+        grid_->remove_row(index + 1);
+    });
+}
+
+void SessionDialog::Impl::switch_mounts()
+{
+    auto const group = mount_group(source());
+    if (group == group_) {
+        return;
+    }
+    auto& draft = drafts_[group_];
+    draft.clear();
+    for (auto const& row : rows_) {
+        draft.push_back({ row.local->get_text().raw(), row.remote->get_text().raw() });
+    }
+    while (!rows_.empty()) {
+        grid_->remove_row(static_cast<int>(rows_.size()));
+        rows_.pop_back();
+    }
+    group_ = group;
+    if (!drafts_.contains(group_)) {
+        try {
+            drafts_[group_] = MountSettings{ core_ }.read(group_).entries();
+        } catch (Glib::Error const& error) {
+            gtr_show_error(dialog_, _("Couldn't read mounted directories"), error.what());
+        }
+    }
+    for (auto const& mount : drafts_[group_]) {
+        add_mount(mount.local, mount.remote);
+    }
 }
 
 void SessionDialog::Impl::on_response(int const response)
@@ -94,8 +241,32 @@ void SessionDialog::Impl::on_response(int const response)
 
     if (response == TR_GTK_RESPONSE_TYPE(OK)) {
         port_spin_->update(); // a typed port counts before the spin button commits it
-        switch (core_.change_source(source())) {
+        auto const next = source();
+        if (next.problem()) {
+            return;
+        }
+        Mounts mounts;
+        if (next.remote) {
+            switch_mounts();
+            for (auto const& row : rows_) {
+                if (!mounts.add(row.local->get_text().raw(), row.remote->get_text().raw())) {
+                    gtr_show_error(
+                        dialog_,
+                        _("Invalid mounted directory"),
+                        _("Enter unique absolute paths on both sides, without . or .. components."));
+                    return;
+                }
+            }
+            try {
+                MountSettings{ core_ }.save(group_, mounts);
+            } catch (Glib::Error const& error) {
+                gtr_show_error(dialog_, _("Couldn't save mounted directories"), error.what());
+                return;
+            }
+        }
+        switch (core_.change_source(next)) {
         case SourceChange::Applied:
+            core_.set_mounts(std::move(mounts));
             break;
 
         case SourceChange::Invalid:
@@ -127,7 +298,9 @@ SessionDialog::Impl::Impl(
     Glib::RefPtr<Gtk::Builder> const& builder,
     tr::app::Session& core,
     tr::app::Prefs const& prefs)
-    : dialog_{ dialog }
+    : grid_(gtr_get_widget<Gtk::Grid>(builder, "mount_grid"))
+    , mount_frame_(gtr_get_widget<Gtk::Widget>(builder, "mount_frame"))
+    , dialog_{ dialog }
     , core_{ core }
     , remote_radio_{ gtr_get_widget<Gtk::CheckButton>(builder, "remote_session_radio") }
     , host_entry_{ gtr_get_widget<Gtk::Entry>(builder, "host_entry") }
@@ -172,6 +345,15 @@ SessionDialog::Impl::Impl(
     password_entry_->set_text(source.password);
     path_entry_->set_text(source.url_base_path);
 
+    switch_mounts();
+    gtr_get_widget<Gtk::Button>(builder, "add_mount")->signal_clicked().connect([this] {
+        add_mount({}, {});
+        rows_.back().local->grab_focus();
+    });
+    host_entry_->signal_changed().connect([this] { switch_mounts(); });
+    port_spin_->signal_value_changed().connect([this] { switch_mounts(); });
+    path_entry_->signal_changed().connect([this] { switch_mounts(); });
+    https_check_->signal_toggled().connect([this] { switch_mounts(); });
     remote_radio_->signal_toggled().connect([this] { resensitize(); });
     auth_check_->signal_toggled().connect([this] { resensitize(); });
     host_entry_->signal_changed().connect([this] { resensitize(); });

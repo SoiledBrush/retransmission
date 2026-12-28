@@ -204,6 +204,8 @@ private:
 
     // typing a path
     Gtk::Entry* const entry_ = Gtk::make_managed<Gtk::Entry>();
+    tr::app::Session* core_ = nullptr;
+    Gtk::Button* const browse_mount_ = Gtk::make_managed<Gtk::Button>();
     Gtk::Button* const entry_menu_button_ = Gtk::make_managed<Gtk::Button>();
     Gtk::Popover entry_menu_;
 
@@ -217,6 +219,7 @@ private:
 
     sigc::connection popover_destroy_conn_;
     sigc::connection entry_menu_destroy_conn_;
+    sigslot::scoped_connection mounts_tag_;
     sigslot::scoped_connection type_changed_tag_;
     sigslot::scoped_connection stopped_tag_;
 };
@@ -258,6 +261,13 @@ PathButton::Impl::Impl(PathButton& widget)
     gtr_widget_on_focus_leave(*entry_, sigc::mem_fun(*this, &Impl::commit_entry));
     entry_->signal_unmap().connect(sigc::mem_fun(*this, &Impl::commit_entry));
     tr_box_append(widget_, *entry_);
+    auto* browse_icon = Gtk::make_managed<Gtk::Image>();
+    tr_image_set_from_icon_name(*browse_icon, "folder-open-symbolic");
+    tr_set_child(*browse_mount_, *browse_icon);
+    tr_show_all(*browse_icon);
+    browse_mount_->set_tooltip_text(_("Browse mounted directories"));
+    browse_mount_->signal_clicked().connect(sigc::mem_fun(*this, &Impl::show_dialog));
+    tr_box_append(widget_, *browse_mount_);
 
     auto* const entry_menu_image = Gtk::make_managed<Gtk::Image>();
     tr_image_set_from_icon_name(*entry_menu_image, "pan-down-symbolic");
@@ -310,10 +320,16 @@ void PathButton::Impl::set_recent_paths(std::vector<std::string> const& value)
 
 void PathButton::Impl::set_session(tr::app::Session& core)
 {
+    core_ = &core;
     auto const follow = [this, &core] {
         set_browsable(core.is_local_filesystem());
+        update_visibility();
     };
     follow();
+    mounts_tag_ = core.mounts_changed.connect_scoped([this] {
+        close_dialog();
+        update_visibility();
+    });
     type_changed_tag_ = core.type_changed.connect_scoped(follow);
     // a pick or typed path from before the stop would go to the next session, maybe on another machine
     stopped_tag_ = core.stopped.connect_scoped([this] {
@@ -458,7 +474,11 @@ void PathButton::Impl::show_dialog()
     dialog_->set_transient_for(gtr_widget_get_window(widget_));
     dialog_->set_modal(true);
 
-    if (!current_file_.empty()) {
+    if (!browsable_ && core_ != nullptr && !core_->mounts().empty()) {
+        auto const& mounts = core_->mounts();
+        auto const local = mounts.to_local(get_filename()).value_or(mounts.entries().front().local);
+        dialog_->set_file(Gio::File::create_for_path(local));
+    } else if (!current_file_.empty()) {
         dialog_->set_file(Gio::File::create_for_path(current_file_));
     }
 
@@ -475,7 +495,23 @@ void PathButton::Impl::on_dialog_response(int const response)
     auto const dialog = std::exchange(dialog_, {});
 
     if (response == TR_GTK_RESPONSE_TYPE(ACCEPT)) {
-        set_filename(dialog->get_file()->get_path());
+        auto const file = dialog->get_file();
+        if (!file) {
+            return;
+        }
+        auto const path = file->get_path();
+        if (!browsable_ && core_ != nullptr) {
+            if (auto const remote = core_->mounts().to_remote(path)) {
+                set_filename(*remote);
+            } else {
+                gtr_show_error(
+                    gtr_widget_get_window(widget_),
+                    _("Directory is outside the configured mounts"),
+                    _("Choose a mapped directory or add a mapping in Change Session."));
+            }
+        } else {
+            set_filename(path);
+        }
     }
 }
 
@@ -518,6 +554,7 @@ void PathButton::Impl::update_visibility()
 {
     button_->set_visible(browsable_);
     entry_->set_visible(!browsable_);
+    browse_mount_->set_visible(!browsable_ && core_ != nullptr && !core_->mounts().empty());
     entry_menu_button_->set_visible(!browsable_ && !recent_paths_.empty());
 }
 

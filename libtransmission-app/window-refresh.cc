@@ -37,7 +37,8 @@ WindowRefresh::WindowRefresh(Session& session, Prefs const& prefs, tr::TimerMake
     on(session.source_changed, { Connection });
     on(session.stopped, { Connection });
     on(session.stats_updated, { Status });
-    on(session.type_changed, { Actions }); // e.g. Open Folder needs a local filesystem
+    on(session.type_changed, { Actions });
+    on(session.mounts_changed, { Actions });
 
     connections_.push_back(session.connection_status_changed.connect_scoped([this] {
         auto parts = WindowParts{ Connection };

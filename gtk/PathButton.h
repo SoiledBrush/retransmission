@@ -41,8 +41,8 @@ public:
     // which suits text that may name something other than a file
     void set_browsable(bool browsable);
 
-    // The path is `core`'s, so it is browsable only while the session's files are on this
-    // machine, and text typed for it is dropped when the session stops, uncommitted.
+    // Keep paths in session coordinates. A remote session accepts typed paths and
+    // can also browse mapped local folders. Stopping discards uncommitted edits.
     // Without a session, the path is this machine's.
     void set_session(tr::app::Session& core);
 

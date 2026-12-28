@@ -243,3 +243,42 @@ TEST_F(AppOpenPathTest, opensUnderCurrentDirNotDownloadDir)
 
     EXPECT_EQ(open_folder_path(session_, tor), path("incomplete/bravo"sv));
 }
+
+TEST(MountedDirectoriesTest, matchesWholeComponentsInBothDirections)
+{
+    auto mounts = MountedDirectories{};
+    EXPECT_TRUE(mounts.add("/mnt/archive/", "/data/"));
+    EXPECT_TRUE(mounts.add("/mnt/video", "/data/video"));
+    EXPECT_TRUE(mounts.add("/same", "/same"));
+    EXPECT_EQ(mounts.to_remote("/same/film"), "/same/film");
+    EXPECT_EQ(mounts.to_local("/data"), "/mnt/archive");
+    EXPECT_EQ(mounts.to_local("/data/video/one two"), "/mnt/video/one two");
+    EXPECT_EQ(mounts.to_remote("/mnt/video/one two"), "/data/video/one two");
+    EXPECT_FALSE(mounts.to_remote("/mnt/archive/video/one two"));
+    EXPECT_FALSE(mounts.to_local("/database"));
+    EXPECT_FALSE(mounts.to_local("/data/../outside"));
+    EXPECT_FALSE(mounts.to_remote("/mnt/other"));
+    EXPECT_FALSE(mounts.add("/mnt/video", "/other"));
+    EXPECT_FALSE(mounts.add("/other", "/data"));
+    EXPECT_FALSE(mounts.add("relative", "/other"));
+}
+
+TEST_F(AppOpenPathTest, remoteFilesUseOnlyConfiguredMounts)
+{
+    session_.set_session_type(Session::Type::Remote);
+    make_folder("mount/album"sv);
+    make_file("mount/album/song"sv);
+    auto tor = make_torrent("album"sv, true);
+    tor.update(make_row(1, kv(TR_KEY_current_dir, "/data"sv)));
+    EXPECT_FALSE(can_open_path(session_, tor));
+    auto mounts = MountedDirectories{};
+    ASSERT_TRUE(mounts.add(path("mount"sv), "/data"));
+    session_.set_mounts(mounts);
+    EXPECT_TRUE(can_open_path(session_, tor));
+    EXPECT_EQ(open_folder_path(session_, tor), path("mount/album"sv));
+    EXPECT_EQ(open_path(session_, tor, "album/song"sv, PathKind::CompleteFile), path("mount/album/song"sv));
+    tor.update(make_row(1, kv(TR_KEY_current_dir, "/database"sv)));
+    EXPECT_FALSE(open_folder_path(session_, tor));
+    session_.set_mounts({});
+    EXPECT_FALSE(can_open_path(session_, tor));
+}

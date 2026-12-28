@@ -34,6 +34,7 @@
 #include "libtransmission/variant.h"
 
 #include "libtransmission-app/add-data.h"
+#include "libtransmission-app/mounted-directories.h"
 #include "libtransmission-app/rpc-client.h"
 #include "libtransmission-app/torrent-list.h"
 
@@ -591,6 +592,21 @@ public:
     // While it is, `is_embedded()` and what follows from the type are false.
     sigslot::signal<> type_changed;
 
+    [[nodiscard]] MountedDirectories const& mounts() const noexcept
+    {
+        return mounts_;
+    }
+
+    void set_mounts(MountedDirectories mounts)
+    {
+        if (mounts_ != mounts) {
+            mounts_ = std::move(mounts);
+            mounts_changed();
+        }
+    }
+
+    sigslot::signal<> mounts_changed;
+
     // keep the machine awake: `can_inhibit_sleep()`, active transfers, and the pref allows it
     [[nodiscard]] bool should_inhibit_sleep() const;
 
@@ -790,6 +806,7 @@ private:
     // moves `path` to the toolkit's trash, else deletes it
     [[nodiscard]] bool trash_or_remove(std::string_view path, tr_error* error) const;
 
+    MountedDirectories mounts_;
     std::string const config_dir_;
     Prefs& prefs_;
     Toolkit& toolkit_;

@@ -59,8 +59,7 @@ namespace
     return info && info->isFolder();
 }
 
-// A torrent's top folder, or its only file: the torrent's name as the session
-// made it fit the filesystem. That session runs on this machine, under its rules.
+// Match the torrent's top folder or only file to the local filesystem.
 [[nodiscard]] std::string top_subpath(Torrent const& tor)
 {
     return tr_torrent_files::sanitize_subpath(tor.name());
@@ -70,13 +69,35 @@ namespace
 
 bool can_open_path(Session const& session, Torrent const& tor) noexcept
 {
-    return session.is_local_filesystem() && tor.has_metadata();
+    return tor.has_metadata() &&
+        (session.is_local_filesystem() || session.mounts().to_local(tor.current_dir().sv()).has_value());
 }
 
 std::optional<std::string> open_path(Session const& session, Torrent const& tor, std::string_view subpath, PathKind const kind)
 {
-    auto const dir = tor.current_dir().sv();
-    if (!can_open_path(session, tor) || std::empty(dir) || dir.contains('\0') || tr_sys_path_is_relative(dir)) {
+    auto dir = tor.current_dir().sv();
+    auto mapped = std::optional<std::string>{};
+    auto root = std::string{};
+    if (!session.is_local_filesystem()) {
+        mapped = session.mounts().to_local(dir);
+        if (!mapped) {
+            return {};
+        }
+        root = tr_sys_path_resolve(session.mounts().for_remote(dir)->local);
+        if (root.empty()) {
+            return {};
+        }
+        dir = *mapped;
+    }
+    // Symlinks beneath a mount must not expose unrelated local files to a remote daemon.
+    auto const allowed = [&root](std::string const& path) {
+        if (root.empty()) {
+            return true;
+        }
+        auto const resolved = tr_sys_path_resolve(path);
+        return !resolved.empty() && (root == "/" || resolved == root || resolved.starts_with(root + "/"));
+    };
+    if (!tor.has_metadata() || std::empty(dir) || dir.contains('\0') || tr_sys_path_is_relative(dir)) {
         return {};
     }
 
@@ -98,7 +119,7 @@ std::optional<std::string> open_path(Session const& session, Torrent const& tor,
     };
 
     if (kind == PathKind::CompleteFile && !std::empty(subpath)) {
-        if (auto path = path_of(subpath); is_file(path)) {
+        if (auto path = path_of(subpath); is_file(path) && allowed(path)) {
             return path;
         }
     }
@@ -108,7 +129,7 @@ std::optional<std::string> open_path(Session const& session, Torrent const& tor,
     }
 
     for (;;) {
-        if (auto path = path_of(subpath); is_folder(path)) {
+        if (auto path = path_of(subpath); is_folder(path) && allowed(path)) {
             return path;
         }
 

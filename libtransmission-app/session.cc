@@ -434,6 +434,7 @@ void Session::stop_session()
     start_after_close_.reset();
     rpc_.stop();
     daemon_endpoint_.reset();
+    set_mounts({});
     last_reply_.reset();
     last_send_.reset();
     update_connection_status(); // `rpc_.stop()` cleared the network error

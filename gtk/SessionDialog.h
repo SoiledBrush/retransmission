@@ -40,6 +40,8 @@ public:
         tr::app::Session& core,
         tr::app::Prefs const& prefs);
 
+    static void load_mounts(tr::app::Session& core, tr::app::Prefs const& prefs);
+
     // Says that a local session can't start while another program uses its config dir.
     void show_config_dir_busy() const;
 

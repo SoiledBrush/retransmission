@@ -190,6 +190,56 @@
             </child>
           </object>
         </child>
+        <child>
+          <object class="GtkFrame" id="mount_frame">
+            <property name="width-request">520</property>
+            <property name="label" translatable="yes">Mounted directories</property>
+            <child>
+              <object class="GtkBox">
+                <property name="orientation">vertical</property>
+                <property name="spacing">6</property>
+                <child>
+                  <object class="GtkScrolledWindow">
+                    <property name="min-content-height">110</property>
+                    <property name="hscrollbar-policy">never</property>
+                    <property name="vexpand">1</property>
+                    <property name="child">
+                      <object class="GtkGrid" id="mount_grid">
+                        <property name="column-spacing">6</property>
+                        <property name="row-spacing">4</property>
+                        <child>
+                          <object class="GtkLabel">
+                            <property name="label" translatable="yes">Local directory</property>
+                            <property name="hexpand">1</property>
+                            <layout>
+                              <property name="column">0</property>
+                              <property name="row">0</property>
+                            </layout>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkLabel">
+                            <property name="label" translatable="yes">Remote directory</property>
+                            <property name="hexpand">1</property>
+                            <layout>
+                              <property name="column">1</property>
+                              <property name="row">0</property>
+                            </layout>
+                          </object>
+                        </child>
+                      </object>
+                    </property>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkButton" id="add_mount">
+                    <property name="label" translatable="yes">Add</property>
+                  </object>
+                </child>
+              </object>
+            </child>
+          </object>
+        </child>
       </object>
     </child>
     <child internal-child="action_area">

@@ -16,7 +16,7 @@ namespace tr::app
 class Session;
 class Torrent;
 
-// the session's files are on this machine, and `tor` has its metadata
+// The torrent has metadata and a local or mapped download directory.
 [[nodiscard]] bool can_open_path(Session const& session, Torrent const& tor) noexcept;
 
 // The functions below return nullopt unless `can_open_path()`, or when `current_dir()` is missing or relative.

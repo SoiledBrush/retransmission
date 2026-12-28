@@ -240,6 +240,7 @@ private:
     sigslot::scoped_connection torrent_edit_failed_tag_;
     sigslot::scoped_connection add_fetch_tag_;
     sigslot::scoped_connection type_changed_tag_;
+    sigslot::scoped_connection mounts_source_tag_;
 
     // why a logout should wait, while the session closes
     guint logout_inhibit_cookie_ = 0U;
@@ -460,6 +461,7 @@ void Application::Impl::on_startup()
         Glib::signal_idle().connect(sigc::mem_fun(*this, &Impl::on_shut_down_finished));
     });
 
+    mounts_source_tag_ = core_->source_changed.connect_scoped([this] { SessionDialog::load_mounts(*core_, prefs_); });
     auto const launched = core_->launch(start_paused_);
 
     ui_builder_ = Gtk::Builder::create_from_resource(gtr_get_full_resource_path("transmission-menus.ui"));
