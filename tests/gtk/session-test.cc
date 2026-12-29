@@ -25,11 +25,13 @@
 
 #include <libtransmission-app/display-modes.h>
 #include <libtransmission-app/prefs.h>
+#include <libtransmission-app/session-source.h>
 #include <libtransmission-app/session.h>
 #include <libtransmission-app/torrent-keys.h>
 #include <libtransmission-app/torrent-list.h>
 #include <libtransmission-app/torrent.h>
 
+#include "Destinations.h"
 #include "Torrent.h"
 #include "Toolkit.h"
 #include "TorrentFilter.h"
@@ -122,6 +124,44 @@ protected:
 };
 
 } // namespace
+
+#if GTKMM_CHECK_VERSION(4, 0, 0)
+TEST_F(GtkSessionTest, destinationChoicesFollowTheServerAcrossRestarts)
+{
+    using Use = tr::app::Session::DestinationUse;
+    auto server = tr::app::SessionSource::from_prefs(*prefs_);
+    server.remote = true;
+    server.host = "localhost";
+    server.port = 9091;
+    server.save(*prefs_);
+    {
+        auto store = Destinations{ *core_, *prefs_ };
+        EXPECT_FALSE(store.automatic());
+        EXPECT_TRUE(store.suggestion("/movies").empty());
+        store.toggle("/movies");
+        core_->destination_used("/books", Use::Add);
+        core_->destination_used("/music", Use::Relocate);
+        EXPECT_EQ("/books", store.initial({}));
+    }
+
+    auto store = Destinations{ *core_, *prefs_ };
+    EXPECT_TRUE(store.favorite("/movies"));
+    EXPECT_EQ("/books", store.initial({}));
+
+    server.port = 9092;
+    server.save(*prefs_);
+    core_->source_changed();
+    EXPECT_FALSE(store.favorite("/movies"));
+    EXPECT_EQ(prefs_->get<std::string>(TR_KEY_download_dir), store.initial({}));
+    core_->destination_used("/music", Use::Add);
+
+    server.port = 9091;
+    server.save(*prefs_);
+    core_->source_changed();
+    EXPECT_TRUE(store.favorite("/movies"));
+    EXPECT_EQ("/books", store.initial({}));
+}
+#endif
 
 // A view may still hold a row's object after stop() empties the model.
 TEST_F(GtkSessionTest, stopEmptiesTheModelAndLetsGoOfTheSession)

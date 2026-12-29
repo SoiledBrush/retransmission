@@ -15,6 +15,8 @@
 #include <string>
 #include <vector>
 
+class Destinations;
+
 namespace tr::app
 {
 class Session;
@@ -34,6 +36,7 @@ public:
     PathButton& operator=(PathButton&&) = delete;
     PathButton& operator=(PathButton const&) = delete;
     ~PathButton() override;
+    void enable_destinations(Destinations& store, bool adding);
 
     void set_recent_paths(std::vector<std::string> const& value);
 

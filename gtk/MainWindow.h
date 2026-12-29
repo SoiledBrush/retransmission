@@ -56,6 +56,7 @@ public:
 
     void select_all();
     void unselect_all();
+    [[nodiscard]] std::string selected_directory() const;
 
     Gtk::Paned& torrent_panes();
     void set_busy(bool isBusy);

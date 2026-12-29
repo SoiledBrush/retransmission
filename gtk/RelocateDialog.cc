@@ -5,6 +5,7 @@
 
 #include "RelocateDialog.h"
 
+#include "Destinations.h"
 #include "GtkCompat.h"
 #include "PathButton.h"
 #include "Utils.h"
@@ -31,6 +32,12 @@ public:
     Impl& operator=(Impl&&) = delete;
     Impl& operator=(Impl const&) = delete;
     ~Impl() = default;
+#if GTKMM_CHECK_VERSION(4, 0, 0)
+    void configure(Destinations& store)
+    {
+        chooser_->enable_destinations(store, false);
+    }
+#endif
 
 private:
     void onResponse(int response);
@@ -68,6 +75,12 @@ RelocateDialog::RelocateDialog(
 }
 
 RelocateDialog::~RelocateDialog() = default;
+#if GTKMM_CHECK_VERSION(4, 0, 0)
+void RelocateDialog::enable_destinations(Destinations& store)
+{
+    impl_->configure(store);
+}
+#endif
 
 std::unique_ptr<RelocateDialog> RelocateDialog::create(
     Gtk::Window& parent,

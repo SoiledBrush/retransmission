@@ -16,6 +16,8 @@
 
 #include <memory>
 
+class Destinations;
+
 namespace tr::app
 {
 class Prefs;
@@ -60,6 +62,7 @@ public:
     OptionsDialog& operator=(OptionsDialog&&) = delete;
     OptionsDialog& operator=(OptionsDialog const&) = delete;
     ~OptionsDialog() override;
+    void enable_destinations(Destinations& store);
 
     // asks about adding `add`, starting from the choices in `preset`: what `torrent_add_prompt` fired with
     [[nodiscard]] static std::unique_ptr<OptionsDialog> create(

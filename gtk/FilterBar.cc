@@ -160,6 +160,10 @@ public:
         idle_.disconnect();
     }
     void clear();
+    std::string selected_directory() const
+    {
+        return value(directories_);
+    }
     Glib::RefPtr<FilterBar::Model> get_filter_model() const
     {
         return filtered_;
@@ -424,6 +428,11 @@ FilterBar::~FilterBar() = default;
 Glib::RefPtr<FilterBar::Model> FilterBar::get_filter_model() const
 {
     return impl_->get_filter_model();
+}
+
+std::string FilterBar::selected_directory() const
+{
+    return impl_->selected_directory();
 }
 
 void FilterBar::clear()

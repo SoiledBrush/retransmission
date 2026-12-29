@@ -13,6 +13,7 @@ gtk/MakeDialog.cc
 gtk/MessageLogWindow.cc
 gtk/Notify.cc
 gtk/OptionsDialog.cc
+gtk/Destinations.cc
 gtk/PathButton.cc
 gtk/PrefsDialog.cc
 gtk/RelocateDialog.cc

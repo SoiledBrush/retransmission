@@ -13,6 +13,8 @@ target_sources(${TR_NAME}-gtk-lib
         Application.cc
         Application.h
         DBusTransport.cc
+        Destinations.cc
+        Destinations.h
         DetailsDialog.cc
         DetailsDialog.h
         Dialogs.cc

@@ -6,6 +6,7 @@
 
 #include "AboutDialog.h"
 #include "Actions.h"
+#include "Destinations.h"
 #include "DetailsDialog.h"
 #include "Dialogs.h"
 #include "FilterBar.h"
@@ -222,6 +223,9 @@ private:
 
     GtkToolkit toolkit_; // before core_, which uses it
     std::unique_ptr<tr::app::Session> core_;
+#if GTKMM_CHECK_VERSION(4, 0, 0)
+    std::unique_ptr<Destinations> destinations_;
+#endif
     std::unique_ptr<TorrentListModel> model_; // mirrors core_'s torrents
 
     // Declared after core_, which they observe.
@@ -455,6 +459,9 @@ void Application::Impl::on_startup()
 #endif
 
     core_ = std::make_unique<tr::app::Session>(config_dir_, prefs_, toolkit_);
+#if GTKMM_CHECK_VERSION(4, 0, 0)
+    destinations_ = std::make_unique<Destinations>(*core_, prefs_);
+#endif
     model_ = std::make_unique<TorrentListModel>(*core_, prefs_);
     shut_down_finished_tag_ = core_->shut_down_finished.connect_scoped([this] {
         // `core_` is mid-emit, so close the windows from a later turn of the loop
@@ -925,7 +932,16 @@ void Application::Impl::on_add_prompt(tr::app::AddData const& add, tr::app::AddO
         return;
     }
 
-    auto w = std::shared_ptr<OptionsDialog>(OptionsDialog::create(*wind_, *core_, add, options));
+    auto preset = options;
+#if GTKMM_CHECK_VERSION(4, 0, 0)
+    if (options.uses_default_directory) {
+        preset.download_dir = destinations_->initial(wind_->selected_directory());
+    }
+#endif
+    auto w = std::shared_ptr<OptionsDialog>(OptionsDialog::create(*wind_, *core_, add, preset));
+#if GTKMM_CHECK_VERSION(4, 0, 0)
+    w->enable_destinations(*destinations_);
+#endif
 
     gtr_window_on_close(*w, [w] mutable { w.reset(); });
 
@@ -981,6 +997,9 @@ void Application::Impl::run_torrent_action(TorrentAction const action)
         case TorrentAction::SetLocation:
             {
                 auto w = std::shared_ptr<RelocateDialog>(RelocateDialog::create(*wind_, *core_, ids));
+#if GTKMM_CHECK_VERSION(4, 0, 0)
+                w->enable_destinations(*destinations_);
+#endif
                 gtr_window_on_close(*w, [w] mutable { w.reset(); });
                 w->show();
             }

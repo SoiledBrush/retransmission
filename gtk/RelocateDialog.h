@@ -16,6 +16,8 @@
 #include <memory>
 #include <vector>
 
+class Destinations;
+
 namespace tr::app
 {
 class Session;
@@ -35,6 +37,7 @@ public:
     RelocateDialog& operator=(RelocateDialog&&) = delete;
     RelocateDialog& operator=(RelocateDialog const&) = delete;
     ~RelocateDialog() override;
+    void enable_destinations(Destinations& store);
 
     [[nodiscard]] static std::unique_ptr<RelocateDialog> create(
         Gtk::Window& parent,

@@ -116,6 +116,10 @@ public:
 
     [[nodiscard]] Glib::RefPtr<TorrentViewSelection> get_selection() const;
     Gtk::Paned* panes_;
+    std::string selected_directory() const
+    {
+        return filter_->selected_directory();
+    }
 
     void refresh(tr::app::WindowParts parts, tr::app::TransferStats const& stats);
 
@@ -819,6 +823,11 @@ std::vector<tr_torrent_id_t> MainWindow::get_selected_torrent_ids() const
 void MainWindow::select_all()
 {
     impl_->get_selection()->select_all();
+}
+
+std::string MainWindow::selected_directory() const
+{
+    return impl_->selected_directory();
 }
 
 void MainWindow::unselect_all()

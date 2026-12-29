@@ -5,6 +5,7 @@
 
 #include "OptionsDialog.h"
 
+#include "Destinations.h"
 #include "FileList.h"
 #include "FreeSpaceLabel.h"
 #include "GtkCompat.h"
@@ -17,11 +18,16 @@
 #include <libtransmission-app/session.h>
 
 #include <libtransmission/quark.h>
+#include <libtransmission/string-utils.h>
 #include <libtransmission/types.h>
 
+#include <gtkmm/button.h>
 #include <gtkmm/checkbutton.h>
 #include <gtkmm/combobox.h>
+#include <gtkmm/entry.h>
 #include <gtkmm/filefilter.h>
+#include <gtkmm/grid.h>
+#include <gtkmm/label.h>
 
 #include <giomm/file.h>
 
@@ -31,7 +37,9 @@
 
 #include <sigslot/signal.hpp>
 
+#include <algorithm>
 #include <memory>
+#include <sstream>
 #include <string>
 #include <tuple> // std::ignore
 #include <utility>
@@ -59,6 +67,9 @@ public:
     Impl& operator=(Impl&&) = delete;
     Impl& operator=(Impl const&) = delete;
     ~Impl() = default;
+#if GTKMM_CHECK_VERSION(4, 0, 0)
+    void configure(Destinations& store);
+#endif
 
 private:
     void on_prompt_changed();
@@ -72,6 +83,12 @@ private:
     tr::app::Session& core_;
     tr::app::AddPrompt prompt_;
 
+#if GTKMM_CHECK_VERSION(4, 0, 0)
+    Gtk::Entry* labels_ = nullptr;
+    Gtk::Button* remember_ = nullptr;
+    bool manual_ = false;
+    bool updating_ = false;
+#endif
     PathButton* source_chooser_ = nullptr;
     PathButton* destination_chooser_ = nullptr;
     FileList* file_list_ = nullptr;
@@ -89,6 +106,15 @@ void OptionsDialog::Impl::addResponseCB(int const response)
     if (response == TR_GTK_RESPONSE_TYPE(ACCEPT)) {
         auto options = tr::app::AddOptions{};
         options.download_dir = destination_chooser_->get_filename();
+#if GTKMM_CHECK_VERSION(4, 0, 0)
+        auto input = std::istringstream{ labels_->get_text().raw() };
+        for (std::string token; std::getline(input, token, ',');) {
+            auto const label = tr_strv_strip(token);
+            if (!label.empty() && std::ranges::find(options.labels, label) == options.labels.end()) {
+                options.labels.emplace_back(label);
+            }
+        }
+#endif
         options.paused = !run_check_->get_active();
         options.bandwidth_priority = static_cast<tr_priority_t>(gtr_combo_box_get_active_enum(*priority_combo_));
 
@@ -186,6 +212,24 @@ OptionsDialog::Impl::Impl(
     , priority_combo_(gtr_get_widget<Gtk::ComboBox>(builder, "priority_combo"))
     , freespace_label_(gtr_get_widget_derived<FreeSpaceLabel>(builder, "free_space_label", core_, preset.download_dir))
 {
+#if GTKMM_CHECK_VERSION(4, 0, 0)
+    auto* grid = gtr_get_widget<Gtk::Grid>(builder, "dialog_content_layout");
+    grid->insert_row(3);
+    auto* caption = Gtk::make_managed<Gtk::Label>(_("_Labels:"), true);
+    caption->set_xalign(0);
+    grid->attach(*caption, 0, 3);
+    auto* box = Gtk::make_managed<Gtk::Box>(Gtk::Orientation::HORIZONTAL, 4);
+    labels_ = Gtk::make_managed<Gtk::Entry>();
+    labels_->set_hexpand(true);
+    labels_->set_placeholder_text(_("Optional, separated by commas"));
+    caption->set_mnemonic_widget(*labels_);
+    box->append(*labels_);
+    remember_ = Gtk::make_managed<Gtk::Button>(_("Remember"));
+    remember_->set_tooltip_text(_("Use these labels for this directory. Save an empty field to suggest none."));
+    remember_->set_visible(false);
+    box->append(*remember_);
+    grid->attach(*box, 1, 3);
+#endif
     dialog_.set_default_response(TR_GTK_RESPONSE_TYPE(ACCEPT));
     dialog.signal_response().connect(sigc::mem_fun(*this, &Impl::addResponseCB));
     prompt_changed_tag_ = prompt_.changed.connect_scoped([this] { on_prompt_changed(); });
@@ -225,6 +269,43 @@ OptionsDialog::Impl::Impl(
         std::ignore = source_chooser_->mnemonic_activate(false);
     }
 }
+
+#if GTKMM_CHECK_VERSION(4, 0, 0)
+void OptionsDialog::enable_destinations(Destinations& store)
+{
+    impl_->configure(store);
+}
+void OptionsDialog::Impl::configure(Destinations& store)
+{
+    destination_chooser_->enable_destinations(store, true);
+    auto refresh = [this, &store] {
+        auto const path = destination_chooser_->get_filename();
+        remember_->set_visible(store.automatic());
+        remember_->set_sensitive(!path.empty() && labels_->get_text().raw() != store.suggestion(path));
+        if (!manual_) {
+            updating_ = true;
+            labels_->set_text(store.suggestion(path));
+            updating_ = false;
+            remember_->set_sensitive(false);
+        }
+    };
+    labels_->signal_changed().connect([this] {
+        if (!updating_) {
+            manual_ = true;
+            remember_->set_sensitive(!destination_chooser_->get_filename().empty());
+        }
+    });
+    remember_->signal_clicked().connect([this, &store, refresh] {
+        store.remember_labels(destination_chooser_->get_filename(), labels_->get_text().raw());
+        manual_ = false;
+        refresh();
+    });
+    destination_chooser_->signal_selection_changed().connect(sigc::track_object(refresh, *this));
+    destination_chooser_->signal_text_edited().connect(sigc::track_object(refresh, *this));
+    store.preferences_changed.connect(sigc::track_object(refresh, *this));
+    refresh();
+}
+#endif
 
 void TorrentFileChooserDialog::onOpenDialogResponse(int response, tr::app::Session& core)
 {

@@ -5,6 +5,7 @@
 
 #include "PathButton.h"
 
+#include "Destinations.h"
 #include "GtkCompat.h"
 #include "Utils.h"
 
@@ -158,6 +159,13 @@ public:
     void set_recent_paths(std::vector<std::string> const& value);
     void set_browsable(bool browsable);
     void set_session(tr::app::Session& core);
+    void enable_destinations(Destinations& store, bool adding)
+    {
+        store_ = &store;
+        adding_ = adding;
+        set_browsable(false);
+        update_visibility();
+    }
     void set_activates_default(bool value);
 
     void add_filter(Glib::RefPtr<Gtk::FileFilter> const& value);
@@ -186,6 +194,8 @@ private:
 
 private:
     PathButton& widget_;
+    Destinations* store_ = nullptr;
+    bool adding_ = false;
 
     Glib::Property<TrFileChooserAction> action_;
     Glib::Property<Glib::ustring> title_;
@@ -267,7 +277,6 @@ PathButton::Impl::Impl(PathButton& widget)
     tr_show_all(*browse_icon);
     browse_mount_->set_tooltip_text(_("Browse mounted directories"));
     browse_mount_->signal_clicked().connect(sigc::mem_fun(*this, &Impl::show_dialog));
-    tr_box_append(widget_, *browse_mount_);
 
     auto* const entry_menu_image = Gtk::make_managed<Gtk::Image>();
     tr_image_set_from_icon_name(*entry_menu_image, "pan-down-symbolic");
@@ -276,6 +285,7 @@ PathButton::Impl::Impl(PathButton& widget)
     entry_menu_button_->set_tooltip_text(_("Recent Folders"));
     entry_menu_button_->signal_clicked().connect(sigc::mem_fun(*this, &Impl::popup_recent_menu));
     tr_box_append(widget_, *entry_menu_button_);
+    tr_box_append(widget_, *browse_mount_);
 
     entry_menu_destroy_conn_ = tr_popover_attach(entry_menu_, *entry_menu_button_);
 
@@ -322,7 +332,7 @@ void PathButton::Impl::set_session(tr::app::Session& core)
 {
     core_ = &core;
     auto const follow = [this, &core] {
-        set_browsable(core.is_local_filesystem());
+        set_browsable(!store_ && core.is_local_filesystem());
         update_visibility();
     };
     follow();
@@ -415,12 +425,21 @@ void PathButton::Impl::set_entry_text(std::string const& text)
 {
     auto const was_setting = std::exchange(setting_entry_text_, true);
     entry_->set_text(text);
+    if (store_) {
+        entry_->set_position(-1);
+    }
     setting_entry_text_ = was_setting;
     entry_edited_ = false;
 }
 
 void PathButton::Impl::popup_recent_menu()
 {
+#if GTKMM_CHECK_VERSION(4, 0, 0)
+    if (store_) {
+        store_->popup(entry_menu_, widget_, recent_paths_, adding_);
+        return;
+    }
+#endif
     auto& popover = browsable_ ? popover_ : entry_menu_;
     auto* const box = Gtk::make_managed<Gtk::Box>(TR_GTK_ORIENTATION(VERTICAL), 0);
 
@@ -474,7 +493,7 @@ void PathButton::Impl::show_dialog()
     dialog_->set_transient_for(gtr_widget_get_window(widget_));
     dialog_->set_modal(true);
 
-    if (!browsable_ && core_ != nullptr && !core_->mounts().empty()) {
+    if (!browsable_ && core_ != nullptr && !core_->is_local_filesystem() && !core_->mounts().empty()) {
         auto const& mounts = core_->mounts();
         auto const local = mounts.to_local(get_filename()).value_or(mounts.entries().front().local);
         dialog_->set_file(Gio::File::create_for_path(local));
@@ -500,7 +519,7 @@ void PathButton::Impl::on_dialog_response(int const response)
             return;
         }
         auto const path = file->get_path();
-        if (!browsable_ && core_ != nullptr) {
+        if (!browsable_ && core_ != nullptr && !core_->is_local_filesystem()) {
             if (auto const remote = core_->mounts().to_remote(path)) {
                 set_filename(*remote);
             } else {
@@ -554,7 +573,15 @@ void PathButton::Impl::update_visibility()
 {
     button_->set_visible(browsable_);
     entry_->set_visible(!browsable_);
-    browse_mount_->set_visible(!browsable_ && core_ != nullptr && !core_->mounts().empty());
+    browse_mount_->set_visible(!browsable_ && core_ != nullptr && (core_->is_local_filesystem() || !core_->mounts().empty()));
+#if GTKMM_CHECK_VERSION(4, 0, 0)
+    if (store_) {
+        entry_menu_button_->set_visible(true);
+        entry_menu_button_->set_tooltip_text(_("Search directories and manage favorites"));
+        browse_mount_->set_tooltip_text(_("Browse folders"));
+        return;
+    }
+#endif
     entry_menu_button_->set_visible(!browsable_ && !recent_paths_.empty());
 }
 
@@ -589,6 +616,13 @@ void PathButton::set_browsable(bool const browsable)
 {
     impl_->set_browsable(browsable);
 }
+
+#if GTKMM_CHECK_VERSION(4, 0, 0)
+void PathButton::enable_destinations(Destinations& store, bool adding)
+{
+    impl_->enable_destinations(store, adding);
+}
+#endif
 
 void PathButton::set_session(tr::app::Session& core)
 {
