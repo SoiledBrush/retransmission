@@ -1,0 +1,97 @@
+name: LinuxServer and GTK Flatpak
+on:
+  workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: personal-release-${{ github.repository }}
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/soiledbrush/retransmission-linuxserver
+
+jobs:
+  flatpak:
+    if: github.repository == 'SoiledBrush/retransmission'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: Install Flatpak tools and GNOME SDK
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak flatpak-builder
+          flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user -y --noninteractive --no-related flathub org.gnome.Platform//51 org.gnome.Sdk//51
+      - run: release/personal/build-flatpak.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: gtk-flatpak
+          path: build/flatpak/Retransmission-GTK-x86_64.flatpak*
+          if-no-files-found: error
+
+  image:
+    if: github.repository == 'SoiledBrush/retransmission'
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    env:
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: Build and test LinuxServer startup, web UI and RPC
+        run: |
+          docker build -f release/personal/Dockerfile --build-arg SOURCE_REVISION="$GITHUB_SHA" \
+            -t "$IMAGE:$GITHUB_RUN_ID-$ARCH" .
+          release/personal/test-image.sh "$IMAGE:$GITHUB_RUN_ID-$ARCH"
+      - name: Stage tested image
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE:$GITHUB_RUN_ID-$ARCH"
+
+  publish:
+    needs: [flatpak, image]
+    if: github.event_name == 'release'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      packages: write
+    env:
+      TAG: ${{ github.event.release.tag_name }}
+      PRERELEASE: ${{ github.event.release.prerelease }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: gtk-flatpak
+      - name: Publish verified release files and multi-architecture image
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$TAG" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$ && "$TAG" != latest ]]
+          sha256sum -c Retransmission-GTK-x86_64.flatpak.sha256
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          tags=(--tag "$IMAGE:$TAG")
+          if [[ "$PRERELEASE" == false ]]; then tags+=(--tag "$IMAGE:latest"); fi
+          docker buildx imagetools create "${tags[@]}" "$IMAGE:$GITHUB_RUN_ID-amd64" "$IMAGE:$GITHUB_RUN_ID-arm64"
+          docker buildx imagetools inspect "$IMAGE:$TAG"
+          gh release upload "$TAG" Retransmission-GTK-x86_64.flatpak* --repo "$GITHUB_REPOSITORY" --clobber
