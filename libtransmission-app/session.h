@@ -332,6 +332,9 @@ public:
     };
 
     sigslot::signal<LocationError const&> torrent_location_failed;
+    // A confirmed download destination. A relocation does not change the default for additions.
+    enum class DestinationUse { Add, Relocate };
+    sigslot::signal<std::string const&, DestinationUse> destination_used;
 
     struct LocationChoices {
         // newest first; empty from a session that doesn't report them

@@ -86,6 +86,9 @@ struct AddOptions {
     std::vector<int> priority_low;
     std::vector<int> priority_high;
 
+    std::vector<std::string> labels;
+    bool uses_default_directory = false;
+
     void set_file_choices(std::span<TorrentFile const> files);
 };
 

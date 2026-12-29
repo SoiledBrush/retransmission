@@ -929,6 +929,8 @@ void Session::set_torrent_location(Ids ids, std::string location, bool const mov
         [this, location = std::move(location)](RpcResponse const& response) {
             if (response.error) {
                 torrent_location_failed(LocationError{ .location = location, .error = *response.error });
+            } else if (response.success()) {
+                destination_used(location, DestinationUse::Relocate);
             }
         });
 }
@@ -1024,6 +1026,7 @@ bool Session::request_add(AddData add, AddPrompt const prompt, AddOptions option
 
     // the prompt shows both, so it needs the defaults that `add_torrent()` and the session would apply
     if (std::empty(options.download_dir)) {
+        options.uses_default_directory = true;
         options.download_dir = prefs_.get<std::string>(TR_KEY_download_dir);
     }
     if (!options.paused) {
@@ -1162,7 +1165,10 @@ void Session::add_torrent(AddData add, AddOptions options)
     }
 
     if (!std::empty(options.download_dir)) {
-        args.try_emplace(TR_KEY_download_dir, std::move(options.download_dir));
+        args.try_emplace(TR_KEY_download_dir, options.download_dir);
+    }
+    if (!options.labels.empty()) {
+        args.try_emplace(TR_KEY_labels, tr::serializer::to_variant(options.labels));
     }
 
     if (options.bandwidth_priority) {
@@ -1184,15 +1190,23 @@ void Session::add_torrent(AddData add, AddOptions options)
     }
 
     ++adds_in_flight_;
-    send_for_session(TR_KEY_torrent_add, std::move(args), [this, add = std::move(add)](RpcResponse const& response) {
-        --adds_in_flight_;
-        if (add.type == AddData::Type::Url) {
-            set_add_fetches_in_flight(add_fetches_in_flight_ - 1U);
-        }
+    send_for_session(
+        TR_KEY_torrent_add,
+        std::move(args),
+        [this, add = std::move(add), directory = std::move(options.download_dir)](RpcResponse const& response) {
+            --adds_in_flight_;
+            if (add.type == AddData::Type::Url) {
+                set_add_fetches_in_flight(add_fetches_in_flight_ - 1U);
+            }
 
-        on_torrent_add_reply(add, response);
-        schedule_add_report();
-    });
+            auto const* result = response.result_map();
+            if (response.success() && result && result->find_if<tr_variant::Map>(TR_KEY_torrent_added) && !directory.empty() &&
+                !add.from_watch_dir) {
+                destination_used(directory, DestinationUse::Add);
+            }
+            on_torrent_add_reply(add, response);
+            schedule_add_report();
+        });
 }
 
 void Session::add_created_torrent(std::string_view const torrent_file, std::string_view const top)
