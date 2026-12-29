@@ -194,7 +194,6 @@ public:
         , popup_(popup)
         , field_(field)
     {
-        set_size_request(404, -1);
         search_.set_placeholder_text(_("Search directories…"));
         search_.set_icon_from_icon_name("system-search-symbolic");
         append(search_);
@@ -390,7 +389,21 @@ void Destinations::popup(Gtk::Popover& popover, PathButton& field, Paths const& 
         menu->append(*automatic);
     }
     popover.set_child(*menu);
+    // Keep the button as the popover parent, but center the list on the entire path control.
+    auto& button = *popover.get_parent();
+    double x = 0;
+    double y = 0;
+    if (field.translate_coordinates(button, field.get_width() / 2.0, 0, x, y)) {
+        popover.set_offset(static_cast<int>(x - button.get_width() / 2.0), 0);
+    }
+    popover.set_has_arrow(false);
     popover.popup();
+    // GTK reports zero for a hidden popover. Subtract theme padding before the first frame.
+    int minimum, natural, baseline, natural_baseline;
+    popover.measure(Gtk::Orientation::HORIZONTAL, -1, minimum, natural, baseline, natural_baseline);
+    int child_minimum;
+    menu->measure(Gtk::Orientation::HORIZONTAL, -1, child_minimum, natural, baseline, natural_baseline);
+    menu->set_size_request(field.get_width() - (minimum - child_minimum), -1);
     menu->focus_search();
 }
 #endif
