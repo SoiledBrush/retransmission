@@ -124,7 +124,7 @@ void display_group(Section& section, Counts counts, size_t total, char const* ic
 {
     auto choices = std::vector<Choice>{ { {}, _("All"), "folder-symbolic", total } };
     if (unlabeled || section.selected == "-") {
-        choices.push_back({ "-", _("Unlabeled"), "tag-symbolic", unlabeled });
+        choices.push_back({ "-", _("Unlabeled"), "rt-tag-symbolic", unlabeled });
     }
     // The saved choice can arrive late in a remote session's first update.
     if (section.selected.starts_with('=')) {
@@ -259,7 +259,7 @@ void FilterBar::Impl::refresh(bool all, Torrent::Fields fields)
                                         _("Paused"), _("Finished"), _("Checking"),    _("Errored") };
         static constexpr auto Icons = std::array{
             "folder-symbolic",       "media-playback-start-symbolic", "go-down-symbolic",
-            "go-up-symbolic",        "media-playback-pause-symbolic", "emblem-ok-symbolic",
+            "go-up-symbolic",        "media-playback-pause-symbolic", "rt-finished-symbolic",
             "view-refresh-symbolic", "dialog-error-symbolic"
         };
         auto choices = std::vector<Choice>{};
@@ -281,7 +281,7 @@ void FilterBar::Impl::refresh(bool all, Torrent::Fields fields)
                 ++labels[std::string{ label.sv() }];
             }
         }
-        display_group(labels_, std::move(labels), total, "tag-symbolic", unlabeled);
+        display_group(labels_, std::move(labels), total, "rt-tag-symbolic", unlabeled);
     }
     if (all || (fields & Row::fields<TR_KEY_download_dir>()).any()) {
         Counts dirs;

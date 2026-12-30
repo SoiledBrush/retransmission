@@ -28,6 +28,14 @@ TEST(ResourcesTest, embedsAppIconUnderItsName)
     EXPECT_TRUE(Gio::Resource::get_file_exists_global_nothrow(path)) << path;
 }
 
+TEST(ResourcesTest, embedsSidebarIcons)
+{
+    for (auto const* name : { "rt-tag-symbolic.svg", "rt-finished-symbolic.svg" }) {
+        auto const path = gtr_get_full_resource_path("icons/scalable/actions/"s + name);
+        EXPECT_TRUE(Gio::Resource::get_file_exists_global_nothrow(path)) << path;
+    }
+}
+
 // Choosing a sort item sets the `sort_mode` pref to the item's target.
 TEST(ResourcesTest, everySortMenuTargetIsASortMode)
 {
