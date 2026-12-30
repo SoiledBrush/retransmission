@@ -10,7 +10,9 @@ panel are desktop features.
 Enable Actions on the fork, then select **Actions → LinuxServer and GTK Flatpak
 → Run workflow** on main. The workflow tests the daemon on native AMD64 and
 ARM64 runners and uploads the x86-64 Flatpak and its checksum as the
-`gtk-flatpak` artifact. A manual run does not push container images.
+`gtk-flatpak` artifact. Leave **recover_latest** unchecked for a test build.
+If GitHub misses the publication event, enable it on main to rebuild and
+publish the latest stable release from its tag.
 
 ## Publish
 
@@ -19,7 +21,7 @@ Set the Pages source to GitHub Actions and allow release tags in the
 `github-pages` environment. Store the dedicated ASCII-armored private signing
 key in the Actions secret `FLATPAK_SIGNING_KEY`. The workflow checks its
 fingerprint against the one in `sign-flatpak.sh`. Keep a secure backup.
-Manual builds and prereleases leave the stable repository unchanged.
+Test builds and prereleases leave the stable repository unchanged.
 
 1. On GitHub, open **Releases → Draft a new release**. Create a unique tag
    such as `v1.0.0-sb.1` on the tested commit. Use letters, digits, periods,

@@ -1,6 +1,11 @@
 name: LinuxServer and GTK Flatpak
 on:
   workflow_dispatch:
+    inputs:
+      recover_latest:
+        description: Rebuild and publish the latest stable release from its tag (main only)
+        type: boolean
+        default: false
   release:
     types: [published]
 
@@ -15,12 +20,37 @@ env:
   IMAGE: ghcr.io/soiledbrush/retransmission-linuxserver
 
 jobs:
+  source:
+    if: github.repository == 'SoiledBrush/retransmission'
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.resolve.outputs.tag }}
+      revision: ${{ steps.resolve.outputs.revision }}
+    steps:
+      - id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+          RECOVER: ${{ inputs.recover_latest }}
+        run: |
+          revision="$GITHUB_SHA"
+          if [[ "$RECOVER" == true ]]; then
+            [[ "$GITHUB_REF" == refs/heads/main ]]
+            TAG=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+            [[ "$TAG" =~ ^v[0-9][a-zA-Z0-9_.-]*$ ]]
+            revision="refs/tags/$TAG"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
+
   flatpak:
+    needs: source
     if: github.repository == 'SoiledBrush/retransmission'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          ref: ${{ needs.source.outputs.revision }}
           submodules: recursive
           persist-credentials: false
       - name: Install Flatpak tools and GNOME SDK
@@ -37,6 +67,7 @@ jobs:
           if-no-files-found: error
 
   image:
+    needs: source
     if: github.repository == 'SoiledBrush/retransmission'
     permissions:
       contents: read
@@ -54,15 +85,16 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          ref: ${{ needs.source.outputs.revision }}
           submodules: recursive
           persist-credentials: false
       - name: Build and test LinuxServer startup, web UI and RPC
         run: |
-          docker build -f release/personal/Dockerfile --build-arg SOURCE_REVISION="$GITHUB_SHA" \
+          docker build -f release/personal/Dockerfile --build-arg SOURCE_REVISION="$(git rev-parse HEAD)" \
             -t "$IMAGE:$GITHUB_RUN_ID-$ARCH" .
           release/personal/test-image.sh "$IMAGE:$GITHUB_RUN_ID-$ARCH"
       - name: Stage tested image
-        if: github.event_name == 'release'
+        if: needs.source.outputs.tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -70,15 +102,15 @@ jobs:
           docker push "$IMAGE:$GITHUB_RUN_ID-$ARCH"
 
   publish:
-    needs: [flatpak, image]
-    if: github.event_name == 'release'
+    needs: [source, flatpak, image]
+    if: needs.source.outputs.tag != ''
     runs-on: ubuntu-24.04
     permissions:
       contents: write
       packages: write
     env:
-      TAG: ${{ github.event.release.tag_name }}
-      PRERELEASE: ${{ github.event.release.prerelease }}
+      TAG: ${{ needs.source.outputs.tag }}
+      PRERELEASE: ${{ github.event.release.prerelease || false }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -87,17 +119,17 @@ jobs:
         with:
           name: gtk-flatpak
       - name: Install repository tools
-        if: github.event.release.prerelease == false
+        if: ${{ !github.event.release.prerelease }}
         run: |
           sudo apt-get update
           sudo apt-get install -y flatpak ostree gnupg
       - name: Sign and verify the stable Flatpak repository
-        if: github.event.release.prerelease == false
+        if: ${{ !github.event.release.prerelease }}
         env:
           FLATPAK_SIGNING_KEY: ${{ secrets.FLATPAK_SIGNING_KEY }}
         run: release/personal/sign-flatpak.sh
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa
-        if: github.event.release.prerelease == false
+        if: ${{ !github.event.release.prerelease }}
         with:
           path: site
       - name: Publish verified release files and multi-architecture image
@@ -118,7 +150,7 @@ jobs:
 
   pages:
     needs: publish
-    if: github.event_name == 'release' && github.event.release.prerelease == false
+    if: needs.publish.result == 'success' && !github.event.release.prerelease
     runs-on: ubuntu-24.04
     permissions:
       pages: write
