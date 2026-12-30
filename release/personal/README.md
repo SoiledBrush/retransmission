@@ -46,7 +46,8 @@ with Transmission 4 settings keys, the usual port 9091 and /transmission/rpc.
 
 ## Install on CachyOS
 
-Download both release files into one directory. From there run
+Download the Flatpak and its checksum into the same directory. Quit the
+app before upgrading. For a first install or a per-user update, run
 
 ```sh
 sha256sum -c Retransmission-GTK-x86_64.flatpak.sha256
@@ -54,7 +55,21 @@ flatpak install --user --or-update ./Retransmission-GTK-x86_64.flatpak
 flatpak run org.retransmission.retransmission
 ```
 
-Repeat with each new bundle. The checksum detects corrupt downloads.
+For an existing system-wide installation, use the same scope for updates.
+Check the Installation line in `flatpak info org.retransmission.retransmission`.
+If it says `system`, use these commands instead.
+
+```sh
+sha256sum -c Retransmission-GTK-x86_64.flatpak.sha256
+flatpak install --system --or-update ./Retransmission-GTK-x86_64.flatpak
+```
+
+Repeat with each new bundle. No uninstall is needed. Using the wrong scope
+can create a second installation. Older bundles report 4.0.5 in Flatpak.
+New releases use the fork's tag without the leading `v`. The upstream
+engine version shown in the application can differ from the package version.
+
+The checksum detects corrupt downloads.
 The local bundle does not set up an application update repository.
 The app has its own profile under `~/.var/app/org.retransmission.retransmission`.
 It can use Downloads by default. For a remote session with a local mount,
