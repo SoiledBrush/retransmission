@@ -14,6 +14,13 @@ ARM64 runners and uploads the x86-64 Flatpak and its checksum as the
 
 ## Publish
 
+Stable releases deploy a signed Flatpak repository through GitHub Pages.
+Set the Pages source to GitHub Actions and allow release tags in the
+`github-pages` environment. Store the dedicated ASCII-armored private signing
+key in the Actions secret `FLATPAK_SIGNING_KEY`. The workflow checks its
+fingerprint against the one in `sign-flatpak.sh`. Keep a secure backup.
+Manual builds and prereleases leave the stable repository unchanged.
+
 1. On GitHub, open **Releases → Draft a new release**. Create a unique tag
    such as `v1.0.0-sb.1` on the tested commit. Use letters, digits, periods,
    underscores and hyphens. Start with a letter or digit and avoid `latest`.
@@ -44,7 +51,31 @@ daemons against the same config. To roll back, stop the new daemon and
 restore the backup and previous image. The release uses LinuxServer init
 with Transmission 4 settings keys, the usual port 9091 and /transmission/rpc.
 
-## Install on CachyOS
+## Install with GNOME Software
+
+Open the [Flatpak reference](https://soiledbrush.github.io/retransmission/retransmission.flatpakref)
+in GNOME Software. Future stable releases appear in Updates after a refresh.
+The signing fingerprint is `6C86AD854FD6E7C6DD9903313C25562DFB18A1D0`.
+
+### Migrate an older standalone installation
+
+Quit the application. Download `retransmission.gpg` from the release and
+check its fingerprint with `gpg --show-keys --fingerprint retransmission.gpg`.
+Check the origin and installation with `flatpak info org.retransmission.retransmission`.
+For a system install from `retransmission-origin`, run the following once.
+For a per-user install, replace both occurrences of `--system` with `--user`.
+Only modify a remote dedicated to this application.
+
+```sh
+flatpak remote-modify --system --enable --gpg-verify --gpg-import=retransmission.gpg \
+  --url=https://soiledbrush.github.io/retransmission/repo/ retransmission-origin
+flatpak update --system org.retransmission.retransmission
+```
+
+This keeps the installed app ID, branch and settings. Use the repository for
+subsequent updates.
+
+## Standalone downloads on CachyOS
 
 Download the Flatpak and its checksum into the same directory. Quit the
 app before upgrading. For a first install or a per-user update, run
