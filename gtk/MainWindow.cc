@@ -143,6 +143,7 @@ private:
 
     [[nodiscard]] Glib::RefPtr<Gio::MenuModel> createStatsMenu();
 
+    void init_popup_menu();
     void on_popup_menu(double event_x, double event_y);
 
     void updateStats();
@@ -194,27 +195,30 @@ private:
     IF_GTKMM4(Gtk::PopoverMenu*, Gtk::Menu*) popup_menu_ = nullptr;
 };
 
-void MainWindow::Impl::on_popup_menu([[maybe_unused]] double event_x, [[maybe_unused]] double event_y)
+void MainWindow::Impl::init_popup_menu()
 {
-    if (popup_menu_ == nullptr) {
-        auto const menu = gtr_action_get_object<Gio::Menu>("main-window-popup");
+    auto const menu = gtr_action_get_object<Gio::Menu>("main-window-popup");
 
 #if GTKMM_CHECK_VERSION(4, 0, 0)
-        popup_menu_ = Gtk::make_managed<Gtk::PopoverMenu>(menu, Gtk::PopoverMenu::Flags::NESTED);
-        popup_menu_->set_parent(*view_);
-        popup_menu_->set_has_arrow(false);
-        popup_menu_->set_halign(view_->get_direction() == Gtk::TextDirection::RTL ? Gtk::Align::END : Gtk::Align::START);
-
-        view_->signal_destroy().connect([this] {
-            popup_menu_->unparent();
-            popup_menu_ = nullptr;
-        });
+    popup_menu_ = Gtk::make_managed<Gtk::PopoverMenu>(menu, Gtk::PopoverMenu::Flags::NESTED);
+    popup_menu_->set_parent(*view_);
+    popup_menu_->set_has_arrow(false);
+    // Side placement lets GDK slide the whole menu vertically even at mid-screen.
+    popup_menu_->set_position(
+        view_->get_direction() == Gtk::TextDirection::RTL ? Gtk::PositionType::LEFT : Gtk::PositionType::RIGHT);
+    popup_menu_->set_valign(Gtk::Align::START);
+    view_->signal_destroy().connect([this] {
+        popup_menu_->unparent();
+        popup_menu_ = nullptr;
+    });
 #else
-        popup_menu_ = Gtk::make_managed<Gtk::Menu>(menu);
-        popup_menu_->attach_to_widget(window_);
+    popup_menu_ = Gtk::make_managed<Gtk::Menu>(menu);
+    popup_menu_->attach_to_widget(window_);
 #endif
-    }
+}
 
+void MainWindow::Impl::on_popup_menu([[maybe_unused]] double event_x, [[maybe_unused]] double event_y)
+{
 #if GTKMM_CHECK_VERSION(4, 0, 0)
     popup_menu_->set_pointing_to({ static_cast<int>(event_x), static_cast<int>(event_y), 1, 1 });
     popup_menu_->popup();
@@ -688,6 +692,9 @@ MainWindow::Impl::Impl(
     column_layout_tag_ = setup_torrent_columns(*view_, model, core_);
 #endif
     init_view(view_, filter_->get_filter_model());
+    // GTK adds section separators on idle. Build before the first right-click
+    // so they are included when the popup measures its natural height.
+    init_popup_menu();
     filter_->signal_visible_count_changed().connect(sigc::mem_fun(*this, &Impl::update_filter_notice));
 
 #if GTKMM_CHECK_VERSION(4, 0, 0)
