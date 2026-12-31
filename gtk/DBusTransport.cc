@@ -15,11 +15,13 @@
 #include <giomm/dbuserrorutils.h>
 
 #include <glibmm/error.h>
+#include <glibmm/miscutils.h>
 #include <glibmm/ustring.h>
 #include <glibmm/variant.h>
 
 #include <fmt/format.h>
 
+#include <algorithm>
 #include <memory>
 #include <optional>
 #include <string>
@@ -172,6 +174,19 @@ public:
     }
 
 private:
+    [[nodiscard]] tr::interop::Reply add_metainfo(std::string_view const metainfo) override
+    {
+        // Raise the parent before the first options dialog. Focus is best effort and
+        // must never decide whether the files were handed off.
+        if (std::exchange(first_add_, false)) {
+            static_cast<void>(present_window(gtr_activation_token()));
+        }
+
+        return DBusPeer::add_metainfo(metainfo);
+    }
+
+    bool first_add_ = true;
+
     // Only a valid reply proves this endpoint implements the method.
     template<typename T>
     [[nodiscard]] std::optional<T> call(std::string_view const method, std::optional<std::string_view> const arg) const
@@ -276,6 +291,18 @@ void DBusTransport::publish(tr::interop::Instance& self)
     auto const connection = session_bus();
     if (!connection) {
         return;
+    }
+
+    // Flatpak filters unique bus names unless their connection owns an allowed
+    // name. Give each profile a visible alias within the sandbox's app ID.
+    // Keep using the peer record to select the instance for this config dir.
+    if (auto const id = Glib::getenv("FLATPAK_ID"); !id.empty()) {
+        auto suffix = connection->get_unique_name().raw();
+        std::replace(suffix.begin(), suffix.end(), ':', '_');
+        std::replace(suffix.begin(), suffix.end(), '.', '_');
+        if (!request_name(connection, id + ".Instance" + suffix)) {
+            tr_logAddWarn("Failed to register Flatpak instance for torrent handoff");
+        }
     }
 
     published_ = &self;
