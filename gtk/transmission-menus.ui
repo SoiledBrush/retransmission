@@ -141,6 +141,11 @@
       </section>
       <section>
         <item>
+          <attribute name="action">win.edit-labels</attribute>
+          <attribute name="label" translatable="yes">Edit La_bels…</attribute>
+          <attribute name="hidden-when">action-missing</attribute>
+        </item>
+        <item>
           <attribute name="action">win.relocate-torrent</attribute>
           <attribute name="label" translatable="yes">Set _Location…</attribute>
         </item>
@@ -405,6 +410,11 @@
       </item>
     </section>
     <section>
+      <item>
+        <attribute name="action">win.edit-labels</attribute>
+        <attribute name="label" translatable="yes">Edit La_bels…</attribute>
+        <attribute name="hidden-when">action-missing</attribute>
+      </item>
       <item>
         <attribute name="action">win.relocate-torrent</attribute>
         <attribute name="label" translatable="yes">Set _Location…</attribute>

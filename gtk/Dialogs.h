@@ -4,6 +4,8 @@
 
 #pragma once
 
+#include "GtkCompat.h"
+
 #include <libtransmission/types.h>
 
 #include <gtkmm/window.h>
@@ -22,3 +24,7 @@ void gtr_confirm_remove(
     tr::app::Session& core,
     std::vector<tr_torrent_id_t> const& torrent_ids,
     bool delete_files);
+
+#if GTKMM_CHECK_VERSION(4, 0, 0)
+void gtr_edit_labels(Gtk::Window& parent, tr::app::Session& core, std::vector<tr_torrent_id_t> ids);
+#endif

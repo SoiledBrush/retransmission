@@ -83,6 +83,9 @@ constexpr auto Entries = std::array{
     "delete-torrent"sv,
     "deselect-all"sv,
     "donate"sv,
+#if GTKMM_CHECK_VERSION(4, 0, 0)
+    "edit-labels"sv,
+#endif
     "edit-preferences"sv,
     "help"sv,
     "new-torrent"sv,

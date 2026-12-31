@@ -335,6 +335,10 @@ void Application::Impl::refresh_actions()
         gtr_action_set_sensitive(name, actions.contains(action));
     }
 
+#if GTKMM_CHECK_VERSION(4, 0, 0)
+    gtr_action_set_sensitive("edit-labels", actions.contains(TorrentAction::SetLocation));
+#endif
+
     // The details window follows the selection here, where `window_refresh_` batches
     // a burst of selection changes, e.g. one per removed row.
     if (details_ != nullptr) {
@@ -1093,6 +1097,10 @@ void Application::Impl::actions_handler(Glib::ustring const& action_name)
         on_app_exit();
     } else if (action_name == "change-session") {
         show_session_dialog();
+#if GTKMM_CHECK_VERSION(4, 0, 0)
+    } else if (action_name == "edit-labels") {
+        gtr_edit_labels(*wind_, *core_, wind_->get_selected_torrent_ids());
+#endif
     } else if (action_name == "edit-preferences") {
         gtr_window_present_single(prefs_dialog_, [this] { return PrefsDialog::create(*wind_, *core_, prefs_); });
     } else if (action_name == "toggle-message-log") {
