@@ -442,6 +442,9 @@ FileList::Impl::Impl(
     , destroyed_tag_(files.destroyed.connect_scoped([this] { files_ = nullptr; }))
 {
     static constexpr auto FileAndSizeScale = 0.8;
+#if GTKMM_CHECK_VERSION(4, 0, 0)
+    view_->add_css_class("tr-file-list");
+#endif
 
     view_->signal_row_activated().connect(sigc::mem_fun(*this, &Impl::onRowActivated));
     setup_item_view_button_event_handling(
