@@ -197,8 +197,13 @@
           <attribute name="action">win.show-statusbar</attribute>
           <attribute name="label" translatable="yes">_Statusbar</attribute>
         </item>
+        <item>
+          <attribute name="action">win.toggle-properties</attribute>
+          <attribute name="label" translatable="yes">_Properties Panel</attribute>
+          <attribute name="hidden-when">action-missing</attribute>
+        </item>
       </section>
-      <section>
+      <section id="view-sort">
         <item>
           <attribute name="action">win.sort-torrents</attribute>
           <attribute name="label" translatable="yes">Sort by _Activity</attribute>
@@ -304,7 +309,7 @@
     <section>
       <submenu>
         <attribute name="label" translatable="yes">_Sort Torrents By</attribute>
-        <section>
+        <section id="popup-sort">
           <item>
             <attribute name="action">win.sort-torrents</attribute>
             <attribute name="label" translatable="yes">Sort by _Activity</attribute>

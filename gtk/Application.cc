@@ -306,6 +306,7 @@ void Application::Impl::show_details_dialog(std::vector<tr_torrent_id_t> const& 
 #if GTKMM_CHECK_VERSION(4, 0, 0)
     details_->set_torrents(ids);
     details_->reveal();
+    gtr_action_set_toggled("toggle-properties", true);
 #else
     gtr_window_present_single(details_, [this, &ids] {
         auto dialog = DetailsDialog::create(*wind_, *core_, *model_, prefs_);
@@ -1098,6 +1099,14 @@ void Application::Impl::actions_handler(Glib::ustring const& action_name)
     } else if (action_name == "change-session") {
         show_session_dialog();
 #if GTKMM_CHECK_VERSION(4, 0, 0)
+    } else if (action_name == "toggle-properties") {
+        auto* pages = wind_->torrent_panes().get_end_child();
+        if (pages->get_visible()) {
+            pages->set_visible(false);
+            gtr_action_set_toggled("toggle-properties", false);
+        } else {
+            show_details_dialog(wind_->get_selected_torrent_ids());
+        }
     } else if (action_name == "edit-labels") {
         gtr_edit_labels(*wind_, *core_, wind_->get_selected_torrent_ids());
 #endif

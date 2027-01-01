@@ -12,6 +12,7 @@
 
 #include <giomm/listmodel.h>
 #include <giomm/menumodel.h>
+#include <giomm/simpleaction.h>
 #include <giomm/simpleactiongroup.h>
 
 #include <glibmm/object.h>
@@ -29,6 +30,7 @@ class Prefs;
     gpointer callback_user_data);
 void gtr_actions_handler(Glib::ustring const& action_name, gpointer user_data);
 
+[[nodiscard]] Glib::RefPtr<Gio::SimpleAction> gtr_get_action(Glib::ustring const& name);
 void gtr_action_activate(Glib::ustring const& action_name);
 void gtr_action_set_sensitive(Glib::ustring const& action_name, bool is_sensitive);
 void gtr_action_set_toggled(Glib::ustring const& action_name, bool is_toggled);

@@ -5,6 +5,7 @@
 #include "GtkCompat.h"
 
 #if GTKMM_CHECK_VERSION(4, 0, 0)
+#include "Actions.h"
 #include "SorterBase.hh"
 #include "TorrentColumns.h"
 #include "TorrentListModel.h"
@@ -235,6 +236,79 @@ void restore_layout(Gtk::ColumnView& view, Columns& columns, std::string const& 
     }
 }
 
+void bind_sort_menus(Gtk::ColumnView& view, Columns const& columns)
+{
+    using Direction = Gtk::SortType;
+    using String = Glib::Variant<Glib::ustring>;
+    auto const sorter = std::dynamic_pointer_cast<Gtk::ColumnViewSorter>(view.get_sorter());
+    auto const mode = gtr_get_action("sort-torrents");
+    auto const reverse = gtr_get_action("sort-reversed");
+
+    // The shared menu resource supplies GTK3's list. GTK4 uses the table's titles
+    // and stable IDs for both menus, including columns unknown to the legacy model.
+    for (auto const* section : { "view-sort", "popup-sort" }) {
+        auto const menu = gtr_action_get_object<Gio::Menu>(section);
+        menu->remove_all();
+        for (auto const& [id, widget] : columns) {
+            menu->append(Glib::ustring::compose(_("Sort by %1"), widget->get_title()), "win.sort-torrents::" + id);
+        }
+    }
+
+    if (!sorter->get_primary_sort_column()) {
+        // Migrate the old preference only when there is no saved column sort.
+        Glib::ustring previous;
+        bool descending = false;
+        mode->get_state(previous);
+        reverse->get_state(descending);
+        auto id = previous.raw();
+        if (id.starts_with("sort_by_")) {
+            id.erase(0, 8);
+        }
+        if (id == "age") {
+            id = "added";
+        } else if (id == "state") {
+            id = "status";
+        }
+        auto const it = std::ranges::find(columns, Glib::ustring{ id }, &Column::id);
+        view.sort_by_column(
+            (it == columns.end() ? columns.front() : *it).widget,
+            descending ? Direction::DESCENDING : Direction::ASCENDING);
+    }
+
+    mode->signal_activate().connect(
+        sigc::track_object(
+            [&view, columns, sorter](Glib::VariantBase const& value) {
+                auto const id = Glib::VariantBase::cast_dynamic<String>(value).get();
+                auto const it = std::ranges::find(columns, id, &Column::id);
+                if (it != columns.end()) {
+                    if (!it->widget->get_visible()) {
+                        view.activate_action("columns." + id);
+                    }
+                    view.sort_by_column(it->widget, sorter->get_primary_sort_order());
+                }
+            },
+            view));
+    reverse->signal_activate().connect(
+        sigc::track_object(
+            [&view, sorter](Glib::VariantBase const&) {
+                view.sort_by_column(
+                    sorter->get_primary_sort_column(),
+                    sorter->get_primary_sort_order() == Direction::ASCENDING ? Direction::DESCENDING : Direction::ASCENDING);
+            },
+            view));
+
+    auto const sync = [columns, mode, reverse, ordering = sorter.get()] {
+        auto const it = std::ranges::find(columns, ordering->get_primary_sort_column(), &Column::widget);
+        if (it != columns.end()) {
+            mode->set_state(String::create(it->id));
+            reverse->set_state(Glib::Variant<bool>::create(ordering->get_primary_sort_order() == Direction::DESCENDING));
+        }
+    };
+    sorter->property_primary_sort_column().signal_changed().connect(sigc::track_object(sync, view));
+    sorter->property_primary_sort_order().signal_changed().connect(sigc::track_object(sync, view));
+    sync();
+}
+
 void add_header_menu(Gtk::ColumnView& view, Columns const& columns)
 {
     auto const actions = Gio::SimpleActionGroup::create();
@@ -437,10 +511,28 @@ sigslot::scoped_connection setup_torrent_columns(Gtk::ColumnView& view, TorrentL
         [](Torrent const& t) -> Glib::ustring { return t.get_shared().download_dir().c_str(); },
         [](Torrent const& t) { return t.get_shared().download_dir().sv(); });
 
+    add(
+        "activity",
+        _("Activity"),
+        125,
+        [](Torrent const& t) -> Glib::ustring {
+            return (t.get_shared().download_speed() + t.get_shared().upload_speed()).to_string();
+        },
+        [](Torrent const& t) { return t.get_shared().download_speed() + t.get_shared().upload_speed(); })
+        ->set_visible(false);
+    add(
+        "queue",
+        _("Queue"),
+        90,
+        [](Torrent const& t) -> Glib::ustring { return std::to_string(t.get_shared().queue_position() + 1); },
+        [](Torrent const& t) { return t.get_shared().queue_position(); })
+        ->set_visible(false);
+
     auto const path = Glib::build_filename(core.config_dir(), "torrent-columns.ini");
     auto const minimum = name->get_fixed_width();
     bool const has_layout = g_file_test(path.c_str(), G_FILE_TEST_EXISTS);
     restore_layout(view, columns, path);
+    bind_sort_menus(view, columns);
     add_header_menu(view, columns);
     auto other_width = 0;
     for (auto const& column : columns) {

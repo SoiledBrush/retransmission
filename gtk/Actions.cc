@@ -47,13 +47,19 @@ void action_cb(Gio::SimpleAction const& action, gpointer user_data)
     gtr_actions_handler(action.get_name(), user_data);
 }
 
+#if !GTKMM_CHECK_VERSION(4, 0, 0)
 void sort_changed_cb(Gio::SimpleAction& action, Glib::VariantBase const& value, gpointer /*user_data*/)
 {
     action.set_state(value);
     myPrefs->set(TR_KEY_sort_mode, Glib::VariantBase::cast_dynamic<VariantString>(value).get());
 }
 
+#endif
+
 constexpr auto ShowToggleEntries = std::array{
+#if GTKMM_CHECK_VERSION(4, 0, 0)
+    "toggle-properties"sv,
+#endif
     "toggle-main-window"sv,
     "toggle-message-log"sv,
 };
@@ -74,7 +80,9 @@ constexpr auto PrefToggleEntries = std::to_array<std::pair<std::string_view, tr_
     { "show-filterbar"sv, TR_KEY_show_filterbar },
     { "show-statusbar"sv, TR_KEY_show_statusbar },
     { "show-toolbar"sv, TR_KEY_show_toolbar },
+#if !GTKMM_CHECK_VERSION(4, 0, 0)
     { "sort-reversed"sv, TR_KEY_sort_reversed },
+#endif
 });
 
 constexpr auto Entries = std::array{
@@ -133,7 +141,13 @@ Glib::RefPtr<Gio::SimpleActionGroup> gtr_actions_init(
         auto const action_name = Glib::ustring{ "sort-torrents" };
         auto const current_val = prefs.get<std::string>(TR_KEY_sort_mode);
         auto const action = Gio::SimpleAction::create_radio_string(action_name, current_val);
+#if GTKMM_CHECK_VERSION(4, 0, 0)
+        auto const reverse = Gio::SimpleAction::create_bool("sort-reversed", prefs.get<bool>(TR_KEY_sort_reversed));
+        action_group->add_action(reverse);
+        key_to_action.try_emplace("sort-reversed", reverse);
+#else
         action->signal_activate().connect([a = action.get()](auto const& value) { sort_changed_cb(*a, value, nullptr); });
+#endif
         action_group->add_action(action);
         key_to_action.try_emplace(action_name, action);
     }
@@ -169,29 +183,24 @@ Glib::RefPtr<Gio::SimpleActionGroup> gtr_actions_init(
     return action_group;
 }
 
-namespace
-{
-
-[[nodiscard]] Glib::RefPtr<Gio::SimpleAction> get_action(Glib::ustring const& name)
+Glib::RefPtr<Gio::SimpleAction> gtr_get_action(Glib::ustring const& name)
 {
     return key_to_action.at(name);
 }
 
-} // namespace
-
 void gtr_action_activate(Glib::ustring const& name)
 {
-    get_action(name)->activate();
+    gtr_get_action(name)->activate();
 }
 
 void gtr_action_set_sensitive(Glib::ustring const& name, bool is_sensitive)
 {
-    get_action(name)->set_enabled(is_sensitive);
+    gtr_get_action(name)->set_enabled(is_sensitive);
 }
 
 void gtr_action_set_toggled(Glib::ustring const& name, bool is_toggled)
 {
-    get_action(name)->change_state(is_toggled);
+    gtr_get_action(name)->change_state(is_toggled);
 }
 
 Glib::RefPtr<Glib::Object> gtr_action_get_object(Glib::ustring const& name)

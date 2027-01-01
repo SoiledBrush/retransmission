@@ -317,12 +317,6 @@ void MainWindow::Impl::prefsChanged(tr_quark const key)
 #endif
         break;
 
-#if GTKMM_CHECK_VERSION(4, 0, 0)
-    case TR_KEY_sort_mode:
-    case TR_KEY_sort_reversed:
-        view_->sort_by_column({}, Gtk::SortType::ASCENDING);
-        break;
-#endif
     case TR_KEY_show_statusbar:
         status_->set_visible(prefs_.get<bool>(key));
         break;
