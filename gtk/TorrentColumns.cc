@@ -6,12 +6,14 @@
 
 #if GTKMM_CHECK_VERSION(4, 0, 0)
 #include "Actions.h"
+#include "Prefs.h"
 #include "SorterBase.hh"
 #include "TorrentColumns.h"
 #include "TorrentListModel.h"
 #include "Utils.h"
 
 #include <libtransmission-app/session.h>
+#include <libtransmission-app/torrent-status.h>
 
 #include <gtkmm/adjustment.h>
 #include <gtkmm/box.h>
@@ -69,15 +71,17 @@ class Cell : public Gtk::Box
 {
 public:
     enum class Kind : uint8_t { Name, Progress, Text, Status };
-    Cell(Kind kind, FormatCell text)
+    Cell(Kind kind, FormatCell text, Torrent::Fields fields)
         : Gtk::Box(
               kind == Kind::Progress ? Gtk::Orientation::VERTICAL : Gtk::Orientation::HORIZONTAL,
               kind == Kind::Name ? 6 : 0)
+        , fields_(fields)
         , text_(text)
         , is_status_(kind == Kind::Status)
     {
         set_valign(Gtk::Align::CENTER);
         if (kind == Kind::Name) {
+            fields_ |= tr::app::StatusLineFields | tr::app::RowToneFields | tr::app::RowErrorFields;
             icon_ = Gtk::make_managed<Gtk::Image>();
             append(*icon_);
         }
@@ -111,7 +115,14 @@ public:
                 bar_->set_fraction(torrent.get_percent_done_fraction());
             }
         };
-        changed_ = torrent.signal_row_changed().connect(sigc::track_object(refresh, *this));
+        changed_ = torrent.signal_row_changed().connect(
+            sigc::track_object(
+                [this, refresh](Torrent::Fields const& changed) {
+                    if ((fields_ & changed).any()) {
+                        refresh();
+                    }
+                },
+                *this));
         refresh();
     }
 
@@ -121,6 +132,7 @@ public:
     }
 
 private:
+    Torrent::Fields fields_;
     FormatCell text_;
     bool is_status_;
     Gtk::Label label_;
@@ -133,8 +145,9 @@ class ColumnSorter final : public SorterBase<Torrent>
 {
 public:
     using Compare = int (*)(Torrent const&, Torrent const&);
-    explicit ColumnSorter(Compare compare_rows)
+    ColumnSorter(Torrent::Fields fields, Compare compare_rows)
         : Glib::ObjectBase(typeid(ColumnSorter))
+        , fields_{ fields }
         , compare_(compare_rows)
     {
     }
@@ -142,12 +155,13 @@ public:
     {
         return compare_(a, b);
     }
-    void refresh()
+    [[nodiscard]] bool affected_by(Torrent::Fields const& fields) const
     {
-        changed(Change::DIFFERENT);
+        return (fields_ & fields).any();
     }
 
 private:
+    Torrent::Fields fields_;
     Compare compare_;
 };
 
@@ -173,6 +187,9 @@ void save_layout(Gtk::ColumnView& view, Columns const& columns, std::string cons
             file->set_boolean(it->id, "visible", widget->get_visible());
         }
     }
+    bool show_properties = false;
+    gtr_get_action("toggle-properties")->get_state(show_properties);
+    file->set_boolean("table", "properties", show_properties);
     file->set_string_list("table", "order", order);
     auto const sorter = std::dynamic_pointer_cast<Gtk::ColumnViewSorter>(view.get_sorter());
     for (guint i = 0; i < sorter->get_n_sort_columns(); ++i) {
@@ -196,10 +213,14 @@ void save_layout(Gtk::ColumnView& view, Columns const& columns, std::string cons
 void restore_layout(Gtk::ColumnView& view, Columns& columns, std::string const& path)
 {
     auto const file = Glib::KeyFile::create();
+    bool show_properties = true;
     auto sort = std::vector<Glib::ustring>{};
     if (g_file_test(path.c_str(), G_FILE_TEST_EXISTS)) {
         try {
             file->load_from_file(path);
+            if (file->has_key("table", "properties")) {
+                show_properties = file->get_boolean("table", "properties");
+            }
             auto const order = file->get_string_list("table", "order");
             std::stable_sort(columns.begin(), columns.end(), [&order](auto const& a, auto const& b) {
                 return std::ranges::find(order, a.id) < std::ranges::find(order, b.id);
@@ -220,6 +241,7 @@ void restore_layout(Gtk::ColumnView& view, Columns& columns, std::string const& 
             g_warning("Cannot read torrent columns: %s", error.what());
         }
     }
+    gtr_action_set_toggled("toggle-properties", show_properties);
     if (std::ranges::none_of(columns, [](auto const& c) { return c.widget->get_visible(); })) {
         columns.front().widget->set_visible(true);
     }
@@ -236,31 +258,14 @@ void restore_layout(Gtk::ColumnView& view, Columns& columns, std::string const& 
     }
 }
 
-void bind_sort_menus(Gtk::ColumnView& view, Columns const& columns)
+void setup_sorting(Gtk::ColumnView& view, Columns const& columns, TorrentListModel& model, tr::app::Prefs const& prefs)
 {
     using Direction = Gtk::SortType;
-    using String = Glib::Variant<Glib::ustring>;
     auto const sorter = std::dynamic_pointer_cast<Gtk::ColumnViewSorter>(view.get_sorter());
-    auto const mode = gtr_get_action("sort-torrents");
-    auto const reverse = gtr_get_action("sort-reversed");
-
-    // The shared menu resource supplies GTK3's list. GTK4 uses the table's titles
-    // and stable IDs for both menus, including columns unknown to the legacy model.
-    for (auto const* section : { "view-sort", "popup-sort" }) {
-        auto const menu = gtr_action_get_object<Gio::Menu>(section);
-        menu->remove_all();
-        for (auto const& [id, widget] : columns) {
-            menu->append(Glib::ustring::compose(_("Sort by %1"), widget->get_title()), "win.sort-torrents::" + id);
-        }
-    }
-
     if (!sorter->get_primary_sort_column()) {
         // Migrate the old preference only when there is no saved column sort.
-        Glib::ustring previous;
-        bool descending = false;
-        mode->get_state(previous);
-        reverse->get_state(descending);
-        auto id = previous.raw();
+        auto const descending = prefs.get<bool>(TR_KEY_sort_reversed);
+        auto id = prefs.get<std::string>(TR_KEY_sort_mode);
         if (id.starts_with("sort_by_")) {
             id.erase(0, 8);
         }
@@ -275,38 +280,21 @@ void bind_sort_menus(Gtk::ColumnView& view, Columns const& columns)
             descending ? Direction::DESCENDING : Direction::ASCENDING);
     }
 
-    mode->signal_activate().connect(
+    // A batch can change several sort keys at once. Invalidate the combined
+    // ordering once, and only if an active key (including tie breakers) changed.
+    model.signal_torrents_changed().connect(
         sigc::track_object(
-            [&view, columns, sorter](Glib::VariantBase const& value) {
-                auto const id = Glib::VariantBase::cast_dynamic<String>(value).get();
-                auto const it = std::ranges::find(columns, id, &Column::id);
-                if (it != columns.end()) {
-                    if (!it->widget->get_visible()) {
-                        view.activate_action("columns." + id);
+            [sorter](Torrent::Fields const& fields) {
+                for (guint i = 0; i < sorter->get_n_sort_columns(); ++i) {
+                    auto const column = sorter->get_nth_sort_column(i).first;
+                    auto const key = std::dynamic_pointer_cast<ColumnSorter>(column->get_sorter());
+                    if (key && key->affected_by(fields)) {
+                        gtk_sorter_changed(GTK_SORTER(sorter->gobj()), GTK_SORTER_CHANGE_DIFFERENT);
+                        break;
                     }
-                    view.sort_by_column(it->widget, sorter->get_primary_sort_order());
                 }
             },
             view));
-    reverse->signal_activate().connect(
-        sigc::track_object(
-            [&view, sorter](Glib::VariantBase const&) {
-                view.sort_by_column(
-                    sorter->get_primary_sort_column(),
-                    sorter->get_primary_sort_order() == Direction::ASCENDING ? Direction::DESCENDING : Direction::ASCENDING);
-            },
-            view));
-
-    auto const sync = [columns, mode, reverse, ordering = sorter.get()] {
-        auto const it = std::ranges::find(columns, ordering->get_primary_sort_column(), &Column::widget);
-        if (it != columns.end()) {
-            mode->set_state(String::create(it->id));
-            reverse->set_state(Glib::Variant<bool>::create(ordering->get_primary_sort_order() == Direction::DESCENDING));
-        }
-    };
-    sorter->property_primary_sort_column().signal_changed().connect(sigc::track_object(sync, view));
-    sorter->property_primary_sort_order().signal_changed().connect(sigc::track_object(sync, view));
-    sync();
 }
 
 void add_header_menu(Gtk::ColumnView& view, Columns const& columns)
@@ -377,17 +365,27 @@ Glib::ustring torrent_column_status(tr::app::Torrent const& row)
     return Glib::ustring::compose(_("%1 (%2)"), activity, reason);
 }
 
-sigslot::scoped_connection setup_torrent_columns(Gtk::ColumnView& view, TorrentListModel& model, tr::app::Session& core)
+sigslot::scoped_connection setup_torrent_columns(
+    Gtk::ColumnView& view,
+    TorrentListModel& model,
+    tr::app::Session& core,
+    tr::app::Prefs const& prefs)
 {
     using Kind = Cell::Kind;
     view.add_css_class("torrent-table");
     view.set_reorderable(false);
     auto columns = Columns{};
-    auto add = [&columns,
-                &model](char const* id, char const* title, int width, FormatCell text, auto key, Kind kind = Kind::Text) {
+    auto add = [&columns](
+                   char const* id,
+                   char const* title,
+                   int width,
+                   Torrent::Fields fields,
+                   FormatCell text,
+                   auto key,
+                   Kind kind = Kind::Text) {
         auto factory = Gtk::SignalListItemFactory::create();
-        factory->signal_setup().connect([kind, text](auto const& item) {
-            auto* cell = Gtk::make_managed<Cell>(kind, text);
+        factory->signal_setup().connect([kind, text, fields](auto const& item) {
+            auto* cell = Gtk::make_managed<Cell>(kind, text, fields);
             g_object_set_data(G_OBJECT(cell->gobj()), "torrent-item", item->gobj());
             item->set_child(*cell);
         });
@@ -399,12 +397,11 @@ sigslot::scoped_connection setup_torrent_columns(Gtk::ColumnView& view, TorrentL
         column->set_fixed_width(width);
         column->set_resizable(true);
         // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-        auto sorter = Glib::make_refptr_for_instance(new ColumnSorter([](Torrent const& a, Torrent const& b) {
+        auto sorter = Glib::make_refptr_for_instance(new ColumnSorter(fields, [](Torrent const& a, Torrent const& b) {
             auto const lhs = decltype(key){}(a);
             auto const rhs = decltype(key){}(b);
             return int(rhs < lhs) - int(lhs < rhs);
         }));
-        model.signal_torrents_changed().connect(sigc::hide(sigc::mem_fun(*sorter, &ColumnSorter::refresh)));
         column->set_sorter(sorter);
         columns.push_back({ id, column });
         return column;
@@ -413,6 +410,7 @@ sigslot::scoped_connection setup_torrent_columns(Gtk::ColumnView& view, TorrentL
         "name",
         _("Name"),
         285,
+        Row::fields<TR_KEY_name>(),
         [](Torrent const& t) { return t.get_name(); },
         [](Torrent const& t) { return std::string_view{ t.get_name_collate_key() }; },
         Kind::Name);
@@ -420,12 +418,14 @@ sigslot::scoped_connection setup_torrent_columns(Gtk::ColumnView& view, TorrentL
         "size",
         _("Total Size"),
         108,
+        Row::fields<TR_KEY_total_size>(),
         [](Torrent const& t) { return tr_strlsize(t.get_shared().total_size()); },
         [](Torrent const& t) { return t.get_shared().total_size(); });
     add(
         "progress",
         _("Progress"),
         110,
+        Row::fields<TR_KEY_status>() | Row::percent_done_fields(),
         [](Torrent const& t) { return t.get_percent_done_text(); },
         [](Torrent const& t) { return t.get_percent_done_fraction(); },
         Kind::Progress);
@@ -433,6 +433,7 @@ sigslot::scoped_connection setup_torrent_columns(Gtk::ColumnView& view, TorrentL
         "status",
         _("Status"),
         285,
+        Row::fields<TR_KEY_status, TR_KEY_error, TR_KEY_error_string>(),
         [](Torrent const& t) { return torrent_column_status(t.get_shared()); },
         [](Torrent const& t) {
             auto const& row = t.get_shared();
@@ -445,6 +446,7 @@ sigslot::scoped_connection setup_torrent_columns(Gtk::ColumnView& view, TorrentL
         "added",
         _("Added on"),
         135,
+        Row::fields<TR_KEY_added_date>(),
         [](Torrent const& t) {
             auto const date = t.get_shared().added_date();
             return date ? Glib::DateTime::create_now_local(date).format("%x %H:%M") : Glib::ustring{};
@@ -454,6 +456,7 @@ sigslot::scoped_connection setup_torrent_columns(Gtk::ColumnView& view, TorrentL
         "eta",
         _("ETA"),
         100,
+        Row::fields<TR_KEY_eta>(),
         [](Torrent const& t) -> Glib::ustring {
             auto const eta = t.get_shared().eta();
             return eta ? tr_format_time_left(*eta) : "∞";
@@ -463,30 +466,35 @@ sigslot::scoped_connection setup_torrent_columns(Gtk::ColumnView& view, TorrentL
         "down-speed",
         _("Down Speed"),
         125,
+        Row::fields<TR_KEY_rate_download>(),
         [](Torrent const& t) -> Glib::ustring { return t.get_shared().download_speed().to_string(); },
         [](Torrent const& t) { return t.get_shared().download_speed(); });
     add(
         "up-speed",
         _("Up Speed"),
         115,
+        Row::fields<TR_KEY_rate_upload>(),
         [](Torrent const& t) -> Glib::ustring { return t.get_shared().upload_speed().to_string(); },
         [](Torrent const& t) { return t.get_shared().upload_speed(); });
     add(
         "down-peers",
         _("Down Peers"),
         115,
+        Row::fields<TR_KEY_peers_sending_to_us>(),
         [](Torrent const& t) -> Glib::ustring { return std::to_string(t.get_shared().peers_sending_to_us()); },
         [](Torrent const& t) { return t.get_shared().peers_sending_to_us(); });
     add(
         "up-peers",
         _("Up Peers"),
         100,
+        Row::fields<TR_KEY_peers_getting_from_us>(),
         [](Torrent const& t) -> Glib::ustring { return std::to_string(t.get_shared().peers_getting_from_us()); },
         [](Torrent const& t) { return t.get_shared().peers_getting_from_us(); });
     add(
         "ratio",
         _("Ratio"),
         90,
+        Row::fields<TR_KEY_upload_ratio>(),
         [](Torrent const& t) -> Glib::ustring { return t.get_shared().upload_ratio().to_string(); },
         [](Torrent const& t) {
             auto r = t.get_shared().upload_ratio();
@@ -496,18 +504,21 @@ sigslot::scoped_connection setup_torrent_columns(Gtk::ColumnView& view, TorrentL
         "downloaded",
         _("Downloaded"),
         125,
+        Row::fields<TR_KEY_downloaded_ever>(),
         [](Torrent const& t) { return tr_strlsize(t.get_shared().downloaded_ever()); },
         [](Torrent const& t) { return t.get_shared().downloaded_ever(); });
     add(
         "uploaded",
         _("Uploaded"),
         120,
+        Row::fields<TR_KEY_uploaded_ever>(),
         [](Torrent const& t) { return tr_strlsize(t.get_shared().uploaded_ever()); },
         [](Torrent const& t) { return t.get_shared().uploaded_ever(); });
     add(
         "location",
         _("Location"),
         300,
+        Row::fields<TR_KEY_download_dir>(),
         [](Torrent const& t) -> Glib::ustring { return t.get_shared().download_dir().c_str(); },
         [](Torrent const& t) { return t.get_shared().download_dir().sv(); });
 
@@ -515,6 +526,7 @@ sigslot::scoped_connection setup_torrent_columns(Gtk::ColumnView& view, TorrentL
         "activity",
         _("Activity"),
         125,
+        Row::fields<TR_KEY_rate_download, TR_KEY_rate_upload>(),
         [](Torrent const& t) -> Glib::ustring {
             return (t.get_shared().download_speed() + t.get_shared().upload_speed()).to_string();
         },
@@ -524,6 +536,7 @@ sigslot::scoped_connection setup_torrent_columns(Gtk::ColumnView& view, TorrentL
         "queue",
         _("Queue"),
         90,
+        Row::fields<TR_KEY_queue_position>(),
         [](Torrent const& t) -> Glib::ustring { return std::to_string(t.get_shared().queue_position() + 1); },
         [](Torrent const& t) { return t.get_shared().queue_position(); })
         ->set_visible(false);
@@ -532,7 +545,7 @@ sigslot::scoped_connection setup_torrent_columns(Gtk::ColumnView& view, TorrentL
     auto const minimum = name->get_fixed_width();
     bool const has_layout = g_file_test(path.c_str(), G_FILE_TEST_EXISTS);
     restore_layout(view, columns, path);
-    bind_sort_menus(view, columns);
+    setup_sorting(view, columns, model, prefs);
     add_header_menu(view, columns);
     auto other_width = 0;
     for (auto const& column : columns) {

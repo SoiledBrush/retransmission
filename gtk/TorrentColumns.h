@@ -11,6 +11,7 @@
 namespace tr::app
 {
 class Session;
+class Prefs;
 class Torrent;
 } // namespace tr::app
 
@@ -21,4 +22,5 @@ class TorrentListModel;
 [[nodiscard]] sigslot::scoped_connection setup_torrent_columns(
     Gtk::ColumnView& view,
     TorrentListModel& model,
-    tr::app::Session& core);
+    tr::app::Session& core,
+    tr::app::Prefs const& prefs);

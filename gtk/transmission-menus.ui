@@ -250,7 +250,7 @@
           <attribute name="target">sort_by_eta</attribute>
         </item>
       </section>
-      <section>
+      <section id="view-reverse">
         <item>
           <attribute name="action">win.sort-reversed</attribute>
           <attribute name="label" translatable="yes">Re_verse Sort Order</attribute>
@@ -306,10 +306,10 @@
         <attribute name="accel">&lt;control&gt;E</attribute>
       </item>
     </section>
-    <section>
+    <section id="popup-sorting">
       <submenu>
         <attribute name="label" translatable="yes">_Sort Torrents By</attribute>
-        <section id="popup-sort">
+        <section>
           <item>
             <attribute name="action">win.sort-torrents</attribute>
             <attribute name="label" translatable="yes">Sort by _Activity</attribute>

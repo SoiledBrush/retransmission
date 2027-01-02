@@ -47,11 +47,15 @@ namespace
 TorrentListModel::TorrentListModel(tr::app::Session& session, tr::app::Prefs const& prefs)
     : session_{ session }
     , prefs_{ prefs }
+#if !GTKMM_CHECK_VERSION(4, 0, 0)
     , sorter_{ TorrentSorter::create(prefs) }
     , sorted_model_{ SortListModel<Torrent>::create(raw_model_, sorter_) }
+#endif
     , favicon_cache_{ session.torrents(), Glib::get_user_cache_dir(), &gtr_run_on_ui_thread, &decode_favicon }
 {
+#if !GTKMM_CHECK_VERSION(4, 0, 0)
     signal_torrents_changed_.connect(sigc::mem_fun(*sorter_, &TorrentSorter::update));
+#endif
 
     if (auto const count = std::size(session.torrents()); count > 0U) {
         on_rows_inserted(0U, count);
@@ -90,7 +94,12 @@ Glib::RefPtr<Gio::ListModel> TorrentListModel::get_model() const
 
 Glib::RefPtr<TorrentListModel::Model> TorrentListModel::get_sorted_model() const
 {
+#if GTKMM_CHECK_VERSION(4, 0, 0)
+    // The column view sorts after filtering. Avoid sorting the entire source list twice.
+    return raw_model_;
+#else
     return sorted_model_;
+#endif
 }
 
 void TorrentListModel::on_rows_inserted(size_t const row, size_t const count)

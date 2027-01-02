@@ -1730,7 +1730,8 @@ void DetailsDialog::dock(Gtk::Paned& panes)
     panes.set_resize_end_child(false);
     pages.set_size_request(-1, 125);
     pages.add_css_class("torrent-properties");
-    pages.set_visible(false);
+    panes.set_shrink_end_child(false);
+    impl_->refresh();
 }
 
 void DetailsDialog::reveal()
@@ -1896,15 +1897,6 @@ DetailsDialog::Impl::Impl(
 void DetailsDialog::set_torrents(std::vector<tr_torrent_id_t> const& ids)
 {
     impl_->set_torrents(ids);
-#if GTKMM_CHECK_VERSION(4, 0, 0)
-    auto& pages = impl_->pages();
-    auto& panes = dynamic_cast<Gtk::Paned&>(*pages.get_parent());
-    if (!ids.empty() && !panes.property_position_set() && panes.get_height() > 0) {
-        auto const height = panes.get_height();
-        panes.set_position(height - std::clamp(height * 2 / 5, 140, 360));
-    }
-    pages.set_visible(!ids.empty());
-#endif
 }
 
 void DetailsDialog::Impl::set_torrents(std::vector<tr_torrent_id_t> ids)

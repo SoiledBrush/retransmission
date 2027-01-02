@@ -683,7 +683,7 @@ MainWindow::Impl::Impl(
     ratio_button->set_menu_model(createStatsMenu());
 
 #if GTKMM_CHECK_VERSION(4, 0, 0)
-    column_layout_tag_ = setup_torrent_columns(*view_, model, core_);
+    column_layout_tag_ = setup_torrent_columns(*view_, model, core_, prefs_);
 #endif
     init_view(view_, filter_->get_filter_model());
     // GTK adds section separators on idle. Build before the first right-click

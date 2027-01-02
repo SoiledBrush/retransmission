@@ -88,7 +88,7 @@ public:
 private:
     explicit Torrent(tr::app::Torrent const& torrent);
 
-    sigc::signal<void()> row_changed_;
+    sigc::signal<void(Fields const&)> row_changed_;
     class Impl;
     std::unique_ptr<Impl> const impl_;
 };

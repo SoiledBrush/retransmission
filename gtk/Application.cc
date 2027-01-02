@@ -255,6 +255,9 @@ private:
     std::unique_ptr<MessageLogWindow> msgwin_;
     std::unique_ptr<PrefsDialog> prefs_dialog_;
     std::unique_ptr<SessionDialog> session_dialog_;
+#if GTKMM_CHECK_VERSION(4, 0, 0)
+    std::unique_ptr<DetailsDialog> panel_;
+#endif
     std::unique_ptr<DetailsDialog> details_; // shows the selection
     std::unique_ptr<AboutDialog> about_dialog_;
     std::unique_ptr<StatsDialog> stats_dialog_;
@@ -304,16 +307,17 @@ void Application::Impl::show_config_dir_busy()
 void Application::Impl::show_details_dialog(std::vector<tr_torrent_id_t> const& ids)
 {
 #if GTKMM_CHECK_VERSION(4, 0, 0)
-    details_->set_torrents(ids);
-    details_->reveal();
-    gtr_action_set_toggled("toggle-properties", true);
-#else
+    if (wind_->torrent_panes().get_end_child()->get_visible()) {
+        panel_->set_torrents(ids);
+        panel_->reveal();
+        return;
+    }
+#endif
     gtr_window_present_single(details_, [this, &ids] {
         auto dialog = DetailsDialog::create(*wind_, *core_, *model_, prefs_);
         dialog->set_torrents(ids);
         return dialog;
     });
-#endif
 }
 
 void Application::Impl::refresh_window(tr::app::WindowParts const parts)
@@ -342,6 +346,11 @@ void Application::Impl::refresh_actions()
 
     // The details window follows the selection here, where `window_refresh_` batches
     // a burst of selection changes, e.g. one per removed row.
+#if GTKMM_CHECK_VERSION(4, 0, 0)
+    if (panel_ && wind_->torrent_panes().get_end_child()->get_visible()) {
+        panel_->set_torrents(window_refresh_->selection());
+    }
+#endif
     if (details_ != nullptr) {
         details_->set_torrents(window_refresh_->selection());
     }
@@ -740,8 +749,11 @@ bool Application::Impl::winclose()
 void Application::Impl::main_window_setup()
 {
 #if GTKMM_CHECK_VERSION(4, 0, 0)
-    details_ = DetailsDialog::create(*wind_, *core_, *model_, prefs_);
-    details_->dock(wind_->torrent_panes());
+    panel_ = DetailsDialog::create(*wind_, *core_, *model_, prefs_);
+    panel_->dock(wind_->torrent_panes());
+    bool visible = false;
+    gtr_get_action("toggle-properties")->get_state(visible);
+    wind_->torrent_panes().get_end_child()->set_visible(visible);
 #endif
     wind_->signal_selection_changed().connect([this] { window_refresh_->selection_changed(); });
     gtr_window_on_close(*wind_, sigc::mem_fun(*this, &Impl::winclose));
@@ -758,6 +770,9 @@ void Application::Impl::main_window_setup()
 bool Application::Impl::on_shut_down_finished()
 {
     closing_progress_tag_.disconnect();
+#if GTKMM_CHECK_VERSION(4, 0, 0)
+    panel_.reset();
+#endif
     details_.reset();
     about_dialog_.reset();
     stats_dialog_.reset();
@@ -1101,11 +1116,14 @@ void Application::Impl::actions_handler(Glib::ustring const& action_name)
 #if GTKMM_CHECK_VERSION(4, 0, 0)
     } else if (action_name == "toggle-properties") {
         auto* pages = wind_->torrent_panes().get_end_child();
-        if (pages->get_visible()) {
-            pages->set_visible(false);
-            gtr_action_set_toggled("toggle-properties", false);
+        bool const visible = !pages->get_visible();
+        gtr_action_set_toggled("toggle-properties", visible);
+        if (visible) {
+            panel_->set_torrents(wind_->get_selected_torrent_ids());
+            panel_->reveal();
         } else {
-            show_details_dialog(wind_->get_selected_torrent_ids());
+            pages->set_visible(false);
+            panel_->set_torrents({}); // Stop detail polling while the panel is hidden.
         }
     } else if (action_name == "edit-labels") {
         gtr_edit_labels(*wind_, *core_, wind_->get_selected_torrent_ids());

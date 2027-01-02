@@ -26,6 +26,7 @@
 #include <gtkmm/shortcuttrigger.h>
 
 #include <giomm/liststore.h>
+#include <giomm/menu.h>
 #include <giomm/menuattributeiter.h>
 #include <giomm/menulinkiter.h>
 
@@ -137,20 +138,21 @@ Glib::RefPtr<Gio::SimpleActionGroup> gtr_actions_init(
 
     auto action_group = Gio::SimpleActionGroup::create();
 
+#if GTKMM_CHECK_VERSION(4, 0, 0)
+    // GTK3 still uses the shared sorting menus. GTK4 sorts directly from the headers.
+    for (auto const* section : { "view-sort", "view-reverse", "popup-sorting" }) {
+        gtr_action_get_object<Gio::Menu>(section)->remove_all();
+    }
+#else
     {
         auto const action_name = Glib::ustring{ "sort-torrents" };
         auto const current_val = prefs.get<std::string>(TR_KEY_sort_mode);
         auto const action = Gio::SimpleAction::create_radio_string(action_name, current_val);
-#if GTKMM_CHECK_VERSION(4, 0, 0)
-        auto const reverse = Gio::SimpleAction::create_bool("sort-reversed", prefs.get<bool>(TR_KEY_sort_reversed));
-        action_group->add_action(reverse);
-        key_to_action.try_emplace("sort-reversed", reverse);
-#else
         action->signal_activate().connect([a = action.get()](auto const& value) { sort_changed_cb(*a, value, nullptr); });
-#endif
         action_group->add_action(action);
         key_to_action.try_emplace(action_name, action);
     }
+#endif
 
     for (auto const& action_name_view : ShowToggleEntries) {
         auto const action_name = Glib::ustring{ std::string{ action_name_view } };
